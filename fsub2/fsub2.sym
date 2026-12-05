@@ -155,8 +155,8 @@
 02:4e6d RamCodeSrcEnd
 03:4000 SceneryGrey
 03:4c00 SchemePages
-03:6100 SchemePals
-03:62c0 SchemeOf
+03:6400 SchemePals
+03:6600 SchemeOf
 04:4000 FwdTables
 06:4000 race_song
 06:4015 order_cnt
