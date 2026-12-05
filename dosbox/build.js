@@ -4,11 +4,13 @@
 // logic step in lockstep on every machine, and a page left open across a deploy keeps its old ones until it is
 // reloaded.  scripts/build-web.sh writes the line below into the copy it deploys: the commit ("+" for a tree with
 // changes) and the moment of the build, in seconds.  A page served from the tree says "dev" and is never compared.
-export const PAGE_BUILD = { id: "e0e10a45-1796454561", at: 1796454561 };
+export const PAGE_BUILD = { id: "bdf8f88b-1796461420", at: 1796461420 };
 
 // The site within the origin this page is (/dosbox/, /terrain/: the terrain branch's playtest copy is another game
-// for now, on the same lobby).
-export const PAGE_SITE = typeof location !== "undefined" ? location.pathname.replace(/[^/]*$/, "") : "/";   // (no location: node's tests)
+// for now, on the same lobby): its base's folder, the one-game pages' (/raptor/ and the like, whose <base> is
+// /dosbox/: scripts/make-quick-pages.py) /dosbox/'s, since they are its build.
+export const PAGE_SITE = typeof document !== "undefined" ? new URL(".", document.baseURI).pathname
+  : typeof location !== "undefined" ? location.pathname.replace(/[^/]*$/, "") : "/";   // (no location: node's tests)
 
 // What a hello says of its page: put into the lobby's and the room's hellos.
 export const buildFields = () => ({ build: PAGE_BUILD.id, built: PAGE_BUILD.at, site: PAGE_SITE });
