@@ -43,7 +43,7 @@
     let last = performance.now();
     const tick = (now) => {
       const dt = Math.min(now - last, 100); last = now;
-      const until = m._emulator_get_ticks_f64(e) + dt * 4194.304;
+      const until = Math.floor(m._emulator_get_ticks_f64(e) + dt * 4194.304);   // whole ticks: the emulator stops at one
       while (m._emulator_get_ticks_f64(e) < until) m._emulator_run_until_f64(e, until);
       img.data.set(m.HEAPU8.subarray(fb, fb + 160 * 144 * 4));
       ctx.putImageData(img, 0, 0);
