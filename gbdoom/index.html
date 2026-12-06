@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gbdoom</title>
+<style>
+  body { margin: 0; background: #111; color: #bbb; font: 14px/1.4 system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; }
+  canvas { image-rendering: pixelated; width: min(96vw, 640px); aspect-ratio: 160 / 144; margin-top: 16px; background: #000; }
+  p { max-width: 640px; padding: 0 12px; }
+  kbd { background: #333; border-radius: 3px; padding: 1px 5px; color: #eee; }
+  #pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 6px; margin: 12px; touch-action: none; user-select: none; }
+  #pad button { height: 56px; font-size: 22px; background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 8px; }
+</style>
+<canvas id="lcd" width="160" height="144"></canvas>
+<p>A Doom level on the Game Boy Color, drawn as a tilemap of filled-edge tiles: a renderer and a walk-around so far, not the game.
+<kbd>←</kbd> <kbd>→</kbd> turn, <kbd>↑</kbd> <kbd>↓</kbd> walk. The number at the bottom right is how many
+60ths of a second the last picture took.</p>
+<div id="pad"><span></span><button data-k="up">↑</button><span></span><button data-k="left">←</button><button data-k="down">↓</button><button data-k="right">→</button></div>
+<p><a href="gbdoom.gbc" download>The ROM</a> (E1M1 of the shareware Doom). Source and notes: the gbdoom repository.</p>
+<p id="msg"></p>
+<script src="binjgb.js"></script>
+<script>
+(async () => {
+  const msg = document.getElementById('msg');
+  try {
+    const rom = new Uint8Array(await (await fetch(new URLSearchParams(location.search).get('rom') || 'gbdoom.gbc')).arrayBuffer());
+    const m = await Binjgb();
+    const ptr = m._malloc(rom.length);
+    m.HEAPU8.set(rom, ptr);
+    const e = m._emulator_new_simple(ptr, rom.length, 44100, 4096, 0);
+    if (!e) throw new Error('the emulator would not take the ROM');
+    m._emulator_set_default_joypad_callback(e, m._joypad_new());
+    const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyZ: 'B', KeyX: 'A', Enter: 'start', ShiftRight: 'select' };
+    const key = (ev, down) => { const k = keys[ev.code]; if (k) { m['_set_joyp_' + k](e, down); ev.preventDefault(); } };
+    addEventListener('keydown', (ev) => key(ev, 1));
+    addEventListener('keyup', (ev) => key(ev, 0));
+    for (const b of document.querySelectorAll('#pad button')) {
+      const set = (d) => (ev) => { m['_set_joyp_' + b.dataset.k](e, d); ev.preventDefault(); };
+      b.addEventListener('pointerdown', set(1)); b.addEventListener('pointerup', set(0)); b.addEventListener('pointerleave', set(0)); b.addEventListener('pointercancel', set(0));
+    }
+    const ctx = document.getElementById('lcd').getContext('2d');
+    const img = ctx.createImageData(160, 144);
+    const fb = m._get_frame_buffer_ptr(e);
+    let last = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(now - last, 100); last = now;
+      const until = m._emulator_get_ticks_f64(e) + dt * 4194.304;
+      while (m._emulator_get_ticks_f64(e) < until) m._emulator_run_until_f64(e, until);
+      img.data.set(m.HEAPU8.subarray(fb, fb + 160 * 144 * 4));
+      ctx.putImageData(img, 0, 0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (err) { msg.textContent = 'Could not start: ' + err.message + ' (serve this folder over http, with gbdoom.gbc in it: make web)'; }
+})();
+</script>
