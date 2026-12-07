@@ -297,6 +297,10 @@
   #qState { min-height: 1.5em; color: var(--green); font-size: 14px; }
   #qState[data-state="error"] { color: var(--red); }
   #qPilots { color: var(--text); font-size: 13px; }
+  /* (two links to click while waiting: the user, 2026-12-07, "link to the fireflyk64.github.io/dosbox for more games
+     and to makingtv for how it works. As small/med links for people to click while waiting or to learn more") */
+  #qLinks { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  #qLinks a { color: var(--amber); }
   #qPilots:empty { display: none; }
   #qPilots b { color: var(--amber); font-weight: 700; }
   #quick .hint { margin: 0; color: var(--muted); font-size: 12px; }
@@ -327,6 +331,7 @@
     </div>
     <div id="qState" role="status">Loading&hellip;</div>
     <div id="qPilots"></div>
+    <p id="qLinks"><a href="./">More games: Wing Commander, TIE Fighter, X-Wing, Privateer&hellip; &rarr;</a> <a href="../makingraptor/">How it works: making Raptor co-op &rarr;</a></p>
     <p class="hint" id="qHow">Press Play: you join the pilots who are flying (your game catches up with them in a moment), or wait for one yourself; the wave starts as soon as two of you are in, under your call sign, or start now and the others join you. Anyone can leave: the others fly on.</p>
     <p class="hint" id="qKeys"><b>Keys:</b> arrows fly, <kbd>Ctrl</kbd> fires, <kbd>Alt</kbd> special weapon, <kbd>Space</kbd> next special, right <kbd>Shift</kbd> mega bomb, <kbd>P</kbd> pause. A gamepad works too. On a phone: the pad steers, Fire shoots.</p>
     <p class="hint" id="qOptions"><label id="qOutLabel" title="A pilot shot down is out alone (the others fly on, and the pilot joins them again at the next launch, caught up), or the wave ends for everybody flying it. The word of the room's lowest seat counts">Shot down: <select id="qOut"><option value="one">only that pilot is out</option><option value="all">the wave ends for everybody</option></select></label></p>
