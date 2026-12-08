@@ -303,6 +303,8 @@
   #qCallsign { width: 12em; font: inherit; font-size: 16px; padding: 8px 10px; }
   #qPlay { font-size: 20px; font-weight: 800; letter-spacing: .2em; padding: 10px 34px; text-transform: uppercase; }
   #qNow, #qFull { font-size: 13px; padding: 8px 14px; }
+  #qPlayRow #qLowLabel { flex: 0 0 auto; cursor: pointer; color: var(--green); }
+  #qLow { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: pointer; }
   #qState { min-height: 1.5em; color: var(--green); font-size: 14px; }
   #qState[data-state="error"] { color: var(--red); }
   #qPilots { color: var(--text); font-size: 13px; }
@@ -319,7 +321,7 @@
   #qSource { font-size: 12px; color: var(--muted); }
   #qOptions select { font: inherit; font-size: 12px; padding: 2px 4px; }
   #qSource[data-state="error"] { color: var(--red); }
-  body.quick.flying #qPlayRow label, body.quick.flying #qPlay, body.quick.flying #qHow, body.quick.flying #qDrop, body.quick.flying #qCredit, body.quick.flying #qOptions { display: none; }
+  body.quick.flying #qPlayRow label:not(#qLowLabel), body.quick.flying #qPlay, body.quick.flying #qHow, body.quick.flying #qDrop, body.quick.flying #qCredit, body.quick.flying #qOptions { display: none; }
   @media (max-width: 600px) { #qMore, #qBtns { margin-left: 0; } #qPlay { flex: 1 1 100%; } #qCallsign { flex: 1; } #qPlayRow label { flex: 1 1 100%; } }
 </style>
 </head>
@@ -337,6 +339,7 @@
       <button type="button" id="qPlay" disabled>Play</button>
       <button type="button" class="secondary" id="qNow" hidden title="Start the game now; whoever comes joins you">Start now</button>
       <button type="button" class="secondary" id="qFull" hidden>Full screen</button>
+      <label id="qLowLabel" title="Shadows 486 and no debris, for a slower computer: a crowded fight stays smooth (the picture keeps its size). It can be switched in flight; a host on it also brings fewer extra enemies for the group"><input type="checkbox" id="qLow"> Low detail</label>
     </div>
     <div id="qState" role="status">Loading&hellip;</div>
     <div id="qPilots"></div>

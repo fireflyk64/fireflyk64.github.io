@@ -39,6 +39,10 @@ const query = new URLSearchParams(location.search);
 // its body's data-quick naming their game and a panel of their own over it: "" here, on /dosbox/, where none of what
 // that drives (the section "the one-game page" at the end) does anything.
 const QUICK = document.body.dataset.quick || "";
+// (the one-game page /tv's Low detail box, kept in this browser: Shadows 486 and Debris Off, at the launch (VOX.INI,
+// WCTVLOW) and in flight (wc_web_tv_low_detail); the reinforcing game on it adds fewer craft -- the user, 2026-12-07)
+const TV_LOW_KEY = "wcTvLowDetail";
+const tvLowDetail = () => { try { return QUICK === "tv" && localStorage.getItem(TV_LOW_KEY) === "1"; } catch (e) { return false; } };
 let quickReady = false;      // (its section below has run: what it draws on is all there)
 // RetroVega, the registry's built-in game, is in every page's "Game" menu and
 // the game of a page with no other (the user, 2026-11-03: "make the default
@@ -3092,6 +3096,7 @@ async function start(fromGesture) {
       env.WCQUICK = "1"; env.WCCALLSIGN = cfg.callsign || myName();
     }
     if (together && roomPassword()) env.WCPASSWORD = roomPassword();
+    if (isTv() && tvLowDetail()) env.WCTVLOW = "1";
     env.WCGAME = source.game.id;     // (the game this run is for: the TIE demo's room lives from the boot on, wcnet_tiedemo.cpp)
     if (isTie()) env.WCNET_TIE_MOUSE = tfFlight();
     // (each flight starts with the lasers' recharge one step up, wcnet_tie_controls.cpp: a phone or a tablet has no F9,
@@ -3194,7 +3199,7 @@ async function start(fromGesture) {
     // (a game's own settings made fit for the browser: the registry's `prepare`, TIE Fighter's music)
     if (gameInfo() && gameInfo().prepare) {
       try {
-        const said = gameInfo().prepare(Module.FS, GAME_ROOT, { joystick: joystickPort });
+        const said = gameInfo().prepare(Module.FS, GAME_ROOT, { joystick: joystickPort, lowDetail: isTv() && tvLowDetail() });
         if (said) log(said);
       } catch (e) {
         log(`preparing ${source.game.title}'s settings: ${e.message || e}`);
@@ -3687,7 +3692,7 @@ function quickRender() {
   else if (fetching.size) text = `Getting ${g.short || g.title}…`;
   else if (quick.busy && !lobby.game) text = seeking ? "Looking for pilots…" : "Getting a room…";
   else if (wrong) { text = wrong; state = "error"; }
-  else if (lobby.game && !others) text = `Waiting for another pilot (room ${lobby.game.code}): the game starts as soon as somebody joins. Or start now: whoever comes joins you.`;
+  else if (lobby.game && !others) text = `Waiting for other players (room ${lobby.game.code}): the game begins when someone joins. If you start now others can join the game in progress.`;
   else if (stuck && !$("fly").disabled) text = `Waited ${Math.round((Date.now() - quick.waitSince) / 1000)} s in room ${lobby.game.code} and the game has not started: Start alone flies now, and the others join you when they can.`;
   else if (lobby.game && quickFlyer() >= 0) text = `${lobby.names.get(quickFlyer()) || "A pilot"} is flying: joining…`;
   else if (lobby.game && quickLowest()) text = `${others + 1} pilots: starting…`;
@@ -3802,6 +3807,15 @@ if (QUICK) {
   $("qPlay").addEventListener("click", () => void quickPlay());
   $("qNow").addEventListener("click", () => { unlockAudio(true); quick.want = true; fly(PHONE); });
   $("qFull").addEventListener("click", () => goFullscreen());
+  if ($("qLow")) {
+    $("qLow").checked = tvLowDetail();
+    $("qLow").addEventListener("change", () => {
+      const on = $("qLow").checked;
+      try { localStorage.setItem(TV_LOW_KEY, on ? "1" : "0"); } catch (e) { /* this run only */ }
+      if (running && isTv()) window.DOSBox?._wc_web_tv_low_detail?.(on ? 1 : 0);
+      $("qLow").blur();     // (the keys go back to the game)
+    });
+  }
   if ($("qChoose")) $("qChoose").addEventListener("click", () => $("gamefile").click());
   if ($("qOut")) { $("qOut").value = $("rapOut").value; $("qOut").addEventListener("change", () => rapOutSet($("qOut").value)); }
   const qd = $("qDrop");
