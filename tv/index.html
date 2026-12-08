@@ -323,6 +323,11 @@
   body.splitpilot #quick { visibility: hidden; }
   body.splitpilot #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 50; background: #000; }
   body.splitpilot #canvas { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; outline: none; }
+  /* the right pilot's cursor (web/wc.js splitCursor): a crosshair it flies towards, a dot where the middle is */
+  #splitCursor, #splitCentre { position: absolute; pointer-events: none; transform: translate(-50%, -50%); z-index: 5; }
+  #splitCursor svg { display: block; filter: drop-shadow(0 0 2px #000); }
+  #splitCentre { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(125, 255, 160, .6); }
+  body.splitpilot #canvas { cursor: none; }
   #qLow { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: pointer; }
   #qState { min-height: 1.5em; color: var(--green); font-size: 14px; }
   #qState[data-state="error"] { color: var(--red); }
@@ -358,6 +363,7 @@
       <button type="button" id="qPlay" disabled>Play</button>
       <span id="qSplitGroup"><button type="button" class="secondary" id="qSplit" disabled title="Two pilots at this computer, side by side in one game, in a room others can join (as Play): the left pilot on the game's own keys (Y also burns, = and - speed), the right pilot on the mouse or on W A S D (Q E roll, Shift fires, Tab burns, T G speed, R next weapon). A second controller flies the right pilot">Play split screen</button><button type="button" class="secondary" id="qSplitMore" disabled aria-haspopup="menu" aria-expanded="false" title="More ways to play split screen">&#9662;</button><span id="qSplitMenu" role="menu" hidden><button type="button" class="secondary" id="qSplitOffline" role="menuitem" title="The two of you alone: a room nobody else can join">Play split screen offline</button></span></span>
       <label id="qP2Label" title="How the right pilot flies">Right pilot: <select id="qP2"><option value="mouse">mouse</option><option value="keys">W A S D or a 2nd controller</option></select></label>
+      <label id="qSpaceLabel" title="Which pilot Space fires for (the left pilot also fires with Enter, keypad 0 or right Ctrl; the right pilot with left Ctrl)">Space fires: <select id="qSpace"><option value="left">left pilot</option><option value="right">right pilot</option></select></label>
       <button type="button" class="secondary" id="qNow" hidden title="Start the game now; whoever comes joins you">Start now</button>
       <button type="button" class="secondary" id="qFull" hidden>Full screen</button>
       <label id="qLowLabel" title="Shadows 486 and no debris, for a slower computer: a crowded fight stays smooth (the picture keeps its size). It can be switched in flight; a host on it also brings fewer extra enemies for the group"><input type="checkbox" id="qLow"> Low detail</label>
