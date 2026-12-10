@@ -457,7 +457,7 @@ const rememberPick = (id) => { if (!keepsPick(id)) return; try { localStorage.se
 function gameParam(v) {
   const k = String(v || "").trim().toLowerCase();
   if (!k) return null;
-  const named = { raptor: "rap", retrovega: "rv", tie: "tf", tfd: "tiedemo", tiefighter: "tf", xw: "xwing", "x-wing": "xwing", privateer: "priv", terminalvelocity: "tv" };
+  const named = { raptor: "rap", doom1: "doom", wolf3d: "wolf", wolfenstein: "wolf", retrovega: "rv", tie: "tf", tfd: "tiedemo", tiefighter: "tf", xw: "xwing", "x-wing": "xwing", privateer: "priv", terminalvelocity: "tv" };
   let id = named[k] || k;
   if (!gameById(id)) { const byTag = GAMES.find((g) => g.tag.toLowerCase() === k); id = byTag ? byTag.id : null; }
   if (id === "tf" && !holderOf("tf")) id = "tiedemo";
@@ -696,9 +696,28 @@ const DEMOS = [
   { id: "rv", title: "RetroVega", builtin: true },
   { id: "rap", file: "1rap12.zip", title: "Raptor's shareware" },
   { id: "tv", file: "3dtv12.zip", title: "Terminal Velocity's shareware" },
+  { id: "doom", file: "doom19s.zip", title: "DOOM's shareware" },
+  { id: "wolf", file: "1wolf14.zip", title: "Wolfenstein 3-D's shareware" },
   { id: "tiedemo", file: "TIE_Fighter_Preview__Dodge_Neon.zip", title: "the TIE Fighter demo", from: "the Internet Archive",
     url: "https://archive.org/cors/StarWarsTIEFighter_1020/TIE_Fighter_Preview__Dodge_Neon.zip" },
-];
+].filter((d) => d.builtin || gameById(d.id));   // (a site's optional games only where it has them: web/site.js)
+// A site with optional games (web/site.js; docs/optional-games.md) says so under "Free games": their archives as the
+// publishers released them (web/demos, put there by scripts/fetch-shareware.sh) and where the full game is sold.
+{
+  const notes = {
+    doom: 'DOOM, episode one (id Software\'s shareware 1.9, <a href="demos/doom19s.zip">doom19s.zip</a>): up to four marines, the game\'s own co-operative mode.',
+    wolf: 'Wolfenstein 3-D, episode one (id Software\'s shareware 1.4, published by Apogee, <a href="demos/1wolf14.zip">1wolf14.zip</a>): up to four. The <a href="https://www.gog.com/en/game/wolfenstein_3d" target="_blank" rel="noopener">full game</a> (GOG, all six episodes: drop its installer, <b>setup_wolfenstein_3d_1.4_&hellip;.exe</b>).',
+  };
+  const extra = GAMES.filter((g) => g.optional && notes[g.id]);
+  const box = $("demos");
+  if (extra.length && box) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.id = "extraGames";
+    p.innerHTML = "Also free here: " + extra.map((g) => notes[g.id]).join(" ");
+    box.appendChild(p);
+  }
+}
 const demoOf = (id) => DEMOS.find((d) => d.id === id) || null;
 // The game picked wherever this browser has it, else fetched (one fetch at a time for each): true once it is the
 // source.
@@ -3213,6 +3232,8 @@ async function start(fromGesture) {
     // (a one-game page's game started past its menus by its own command line, the registry's `quickArgs`: RetroVega's
     // first mission's flight, for every pilot of the room)
     if (QUICK && gameInfo() && gameInfo().quickArgs && !missionArgs && !(env.MIS !== undefined)) missionArgs = " " + gameInfo().quickArgs;
+    // (a game whose rooms start it another way than alone, with no mission picked: Wolfenstein 3-D's TEDLEVEL start)
+    if (!missionArgs && together && gameInfo() && gameInfo().roomArgs) missionArgs = " " + gameInfo().roomArgs;
     // Any ?env.NAME=value lands in DOSBox's environment: the same knobs as
     // the native build (MIS, SERIES, WCNET_AUTOKEYS, WCNET_LOG, ...).
     if (linkOptionsAllowed()) for (const [k, v] of query) if (k.startsWith("env.")) env[k.slice(4)] = v;
@@ -3352,6 +3373,13 @@ async function start(fromGesture) {
     setInterval(keepSaves, 4000);
     setInterval(showPerformance, 1000);
     for (const ev of ["pagehide", "visibilitychange"]) window.addEventListener(ev, keepSaves);
+    // DOOM's own lockstep waits for every player's moves, for as long as it takes: a page that goes (closed, reloaded,
+    // gone elsewhere) leaves the room as it goes, which the others' pages hear at once, and their games are told as
+    // DOOM tells it ("Player 2 left the game") and play on.  Without this they stand still until the link is found
+    // dead, some 16 s (measured).  Only DOOM's rooms: the other games keep a reloading pilot's seat.
+    window.addEventListener("pagehide", () => {
+      if ((isDoom() || isWolf()) && lobby.game && !soloRoom()) { try { lobby.game.close(); } catch (e) { /* gone already */ } }
+    });
     $("fullscreen").hidden = !(screenEl.requestFullscreen || screenEl.webkitRequestFullscreen);   // (an iPhone has none)
     touch.show(true);
     scrollToGame();
@@ -3553,6 +3581,8 @@ const isWc1 = () => !!(gameInfo() && (gameInfo().id === "wc1" || gameInfo().id =
 const wcHiresGame = () => isWc1() || !!(gameInfo() && (gameInfo().id === "wc2" || gameInfo().partOf === "wc2"));
 const isTv = () => !!(gameInfo() && gameInfo().id === "tv");
 const isRap = () => !!(gameInfo() && gameInfo().id === "rap");
+const isDoom = () => !!(gameInfo() && gameInfo().id === "doom");
+const isWolf = () => !!(gameInfo() && gameInfo().id === "wolf");
 // (the room's game, the loaded one's or the lobby's)
 function isTvRoom() { return lobbyGameId() === "tv" || isTv(); }
 function tfFlight() {
@@ -3627,6 +3657,44 @@ const RAP_PAD = {
   lock: { keys: [], label: "Lock target (nothing in Raptor)" },
   comms: { keys: [], label: "Communications (nothing in Raptor)" },
 };
+// DOOM's keys for a controller's buttons (its own defaults, DEFAULT.CFG's): Ctrl fires, Space opens doors and works
+// switches, the right Shift runs, Alt held sidesteps with left and right; Tab is the map, Enter and Esc its menus;
+// the rest pick weapons (DOOM has a key for each, none for "the next").  The stick and the D-pad are its arrows:
+// forward, back and turning (stickKeys below).
+// Wolfenstein 3-D's keys for a controller's buttons (its own defaults): Ctrl fires, Space opens doors and pushes
+// walls, the right Shift runs, Alt held sidesteps; 1 to 4 pick a weapon.  The stick and the D-pad are its arrows.
+const WOLF_PAD = {
+  guns: { keys: ["leftctrl"], label: "Fire guns (Wolfenstein: fire)" },
+  missile: { keys: ["space"], label: "Fire missile (Wolfenstein: open a door, push a wall, the lift)" },
+  target: { keys: ["rightshift"], label: "Change target (Wolfenstein: run, held)" },
+  weapon: { keys: ["leftalt"], label: "Change weapon (Wolfenstein: sidestep, held with left or right)" },
+  faster: { keys: ["3"], label: "Speed up (Wolfenstein: the machine gun)" },
+  slower: { keys: ["2"], label: "Slow down (Wolfenstein: the pistol)" },
+  burner: { keys: ["4"], label: "Afterburner (Wolfenstein: the chain gun)" },
+  nav: { keys: ["esc"], label: "Navigation map (Wolfenstein: Esc, its menu)" },
+  auto: { keys: ["enter"], label: "Autopilot (Wolfenstein: Enter in its menus)" },
+  up: { keys: [], label: "Up (Wolfenstein: the D-pad and the stick walk and turn)" },
+  down: { keys: [], label: "Down (Wolfenstein: the D-pad and the stick walk and turn)" },
+  gunsel: { keys: ["1"], label: "Change guns (Wolfenstein: the knife)" },
+  lock: { keys: ["y"], label: "Lock target (Wolfenstein: Y, yes to its questions)" },
+  comms: { keys: [], label: "Communications (nothing in Wolfenstein)" },
+};
+const DOOM_PAD = {
+  guns: { keys: ["leftctrl"], label: "Fire guns (DOOM: fire)" },
+  missile: { keys: ["space"], label: "Fire missile (DOOM: open a door, work a switch)" },
+  target: { keys: ["rightshift"], label: "Change target (DOOM: run, held)" },
+  weapon: { keys: ["leftalt"], label: "Change weapon (DOOM: sidestep, held with left or right)" },
+  faster: { keys: ["3"], label: "Speed up (DOOM: the shotgun)" },
+  slower: { keys: ["2"], label: "Slow down (DOOM: the pistol)" },
+  burner: { keys: ["4"], label: "Afterburner (DOOM: the chaingun)" },
+  nav: { keys: ["esc"], label: "Navigation map (DOOM: Esc, its menu)" },
+  auto: { keys: ["enter"], label: "Autopilot (DOOM: Enter in its menus)" },
+  up: { keys: [], label: "Up (DOOM: the D-pad and the stick walk and turn)" },
+  down: { keys: [], label: "Down (DOOM: the D-pad and the stick walk and turn)" },
+  gunsel: { keys: ["5"], label: "Change guns (DOOM: the rocket launcher)" },
+  lock: { keys: ["tab"], label: "Lock target (DOOM: the map)" },
+  comms: { keys: ["1"], label: "Communications (DOOM: the fist or the chainsaw)" },
+};
 const rapKeys = (id) => {
   const k = RAP_PAD[id];
   if (!k) return null;
@@ -3680,13 +3748,15 @@ const controls = initControls({
   actionKeys: (id) => {
     if (isArmada() && id === "faster") return ["kpplus"];
     if (isArmada() && id === "slower") return ["kpminus"];
-    return isTie() && tiePad()[id] ? tiePad()[id].keys : isRap() ? rapKeys(id) : isTv() ? tvKeys(id) : null;
+    return isTie() && tiePad()[id] ? tiePad()[id].keys : isRap() ? rapKeys(id) : isTv() ? tvKeys(id)
+      : isDoom() && DOOM_PAD[id] ? DOOM_PAD[id].keys : isWolf() && WOLF_PAD[id] ? WOLF_PAD[id].keys : null;
   },
   actionLabel: (id) => (isTie() && tiePad()[id] ? tiePad()[id].label : isRap() && RAP_PAD[id] ? RAP_PAD[id].label
-    : isTv() && TV_PAD[id] ? TV_PAD[id].label : null),
+    : isTv() && TV_PAD[id] ? TV_PAD[id].label
+    : isDoom() && DOOM_PAD[id] ? DOOM_PAD[id].label : isWolf() && WOLF_PAD[id] ? WOLF_PAD[id].label : null),
   // (Raptor: the stick in a wave and the D-pad everywhere are its arrow keys, the stick past 30% of its travel)
-  // (Terminal Velocity's too, and its right stick still rolls)
-  stickKeys: () => (isRap() ? { left: "left", right: "right", up: "up", down: "down", at: 0.3 }
+  // (Terminal Velocity's too, and its right stick still rolls; DOOM's and Wolfenstein 3-D's arrows walk and turn)
+  stickKeys: () => (isRap() || isDoom() || isWolf() ? { left: "left", right: "right", up: "up", down: "down", at: 0.3 }
     : isTv() ? { left: "left", right: "right", up: "up", down: "down", at: 0.3, roll: true } : null),
   fireByMouse: () => isTie(),
   // (A controller button without a key of its own is the page's: push to talk.)
