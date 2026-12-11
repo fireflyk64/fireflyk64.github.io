@@ -272,6 +272,21 @@
   #saveButtons .pick { color: var(--amber); cursor: pointer; text-decoration: underline; }
   #saveButtons input[type=file] { display: none; }
   #saveStatus { color: var(--muted); font-size: 12px; }
+  /* the split view (web/wc.js splitFrames): two games side by side, each a frame of this page -- Wing Commander's
+     here (/dosbox?split), Terminal Velocity's on its one-game page (scripts/make-quick-pages.py has these too) */
+  #splitView { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column; outline: none; }
+  #splitBar { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+  #splitBar b { color: var(--green); }
+  #splitBar button { font-size: 12px; padding: 2px 10px; }
+  #splitState { margin-left: auto; color: var(--green); }
+  #splitPair { flex: 1; display: flex; min-height: 0; }
+  #splitPair iframe { flex: 1; border: 0; min-width: 0; background: #000; }
+  body.splitting { overflow: hidden; }
+  /* a Wing Commander split screen's game: its picture alone, as large as its frame allows; the page under it unseen */
+  body.splitwc { overflow: hidden; background: #000; visibility: hidden; }
+  body.splitwc #screen, body.splitwc #screen * { visibility: visible; }
+  body.splitwc #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; margin: 0; z-index: 50; background: #000; }
+  body.splitwc #canvas { width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; object-fit: contain; outline: none; }
 
   /* The one-game page (scripts/make-quick-pages.py): only its panel and the picture are shown. */
   body.quick main > :not(#quick):not(#flight) { display: none !important; }
@@ -304,6 +319,33 @@
   #qPlay { font-size: 20px; font-weight: 800; letter-spacing: .2em; padding: 10px 34px; text-transform: uppercase; }
   #qNow, #qFull { font-size: 13px; padding: 8px 14px; }
   #qPlayRow #qLowLabel { flex: 0 0 auto; cursor: pointer; color: var(--green); }
+  #qSplit { font-weight: 700; letter-spacing: .08em; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  #qSplitGroup { position: relative; display: inline-flex; }
+  #qSplitMore { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; padding-left: 8px; padding-right: 8px; }
+  #qSplitMenu { position: absolute; top: 100%; left: 0; z-index: 20; margin-top: 4px; }
+  #qSplitMenu button { white-space: nowrap; }
+  /* the split view: two games side by side (web/wc.js openSplitView), each a frame of this page */
+  #splitView { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column; outline: none; }
+  #splitBar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+  #splitBar b { color: var(--green); }
+  #splitBar button { font-size: 12px; padding: 2px 10px; }
+  #splitState { margin-left: auto; color: var(--green); }
+  #splitPair { flex: 1; display: flex; min-height: 0; }
+  #splitPair iframe { flex: 1; border: 0; min-width: 0; background: #000; }
+  body.splitting { overflow: hidden; }
+  /* a split screen's game: its picture alone, as large as its frame allows */
+  body.splitpilot { overflow: hidden; background: #000; }
+  body.splitpilot #quick { visibility: hidden; }
+  body.splitpilot #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 50; background: #000; }
+  body.splitpilot #canvas { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; outline: none; }
+  /* the narrow view (web/wc.js splitNarrowTick): the flown level's right 512 columns only, the rest off the frame */
+  body.splitnarrow #screen { overflow: hidden; }
+  body.splitnarrow #canvas { position: absolute; max-width: none; max-height: none; object-fit: fill; }
+  /* the right pilot's cursor (web/wc.js splitCursor): a crosshair it flies towards, a dot where the middle is */
+  #splitCursor, #splitCentre { position: absolute; pointer-events: none; transform: translate(-50%, -50%); z-index: 5; }
+  #splitCursor svg { display: block; filter: drop-shadow(0 0 2px #000); }
+  #splitCentre { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(125, 255, 160, .6); }
+  body.splitpilot #canvas { cursor: none; }
   #qLow { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: pointer; }
   #qState { min-height: 1.5em; color: var(--green); font-size: 14px; }
   #qState[data-state="error"] { color: var(--red); }
@@ -321,7 +363,7 @@
   #qSource { font-size: 12px; color: var(--muted); }
   #qOptions select { font: inherit; font-size: 12px; padding: 2px 4px; }
   #qSource[data-state="error"] { color: var(--red); }
-  body.quick.flying #qPlayRow label:not(#qLowLabel), body.quick.flying #qPlay, body.quick.flying #qHow, body.quick.flying #qDrop, body.quick.flying #qCredit, body.quick.flying #qOptions { display: none; }
+  body.quick.flying #qPlayRow label:not(#qLowLabel), body.quick.flying #qPlay, body.quick.flying #qSplitGroup, body.quick.flying #qHow, body.quick.flying #qDrop, body.quick.flying #qCredit, body.quick.flying #qOptions { display: none; }
   @media (max-width: 600px) { #qMore, #qBtns { margin-left: 0; } #qPlay { flex: 1 1 100%; } #qCallsign { flex: 1; } #qPlayRow label { flex: 1 1 100%; } }
 </style>
 </head>
@@ -337,6 +379,9 @@
     <div id="qPlayRow">
       <label for="qCallsign">Call sign <input type="text" id="qCallsign" maxlength="11" autocomplete="nickname" autocapitalize="characters" spellcheck="false"></label>
       <button type="button" id="qPlay" disabled>Play</button>
+      <span id="qSplitGroup"><button type="button" class="secondary" id="qSplit" disabled title="Two pilots at this computer, side by side in one game, in a room others can join (as Play): the left pilot on the game's own keys (Y also burns, = and - speed), the right pilot on the mouse or on W A S D (Q E roll, Shift fires, Tab burns, T G speed, R next weapon). A second controller flies the right pilot">Play split screen</button><button type="button" class="secondary" id="qSplitMore" disabled aria-haspopup="menu" aria-expanded="false" title="More ways to play split screen">&#9662;</button><span id="qSplitMenu" role="menu" hidden><button type="button" class="secondary" id="qSplitOffline" role="menuitem" title="The two of you alone: a room nobody else can join">Play split screen offline</button></span></span>
+      <label id="qP2Label" title="How the right pilot flies">Right pilot: <select id="qP2"><option value="mouse">mouse</option><option value="keys">W A S D or a 2nd controller</option></select></label>
+      <label id="qSpaceLabel" title="Which pilot Space fires for (the left pilot also fires with Enter, keypad 0 or right Ctrl; the right pilot with left Ctrl)">Space fires: <select id="qSpace"><option value="left">left pilot</option><option value="right">right pilot</option></select></label>
       <button type="button" class="secondary" id="qNow" hidden title="Start the game now; whoever comes joins you">Start now</button>
       <button type="button" class="secondary" id="qFull" hidden>Full screen</button>
       <label id="qLowLabel" title="Shadows 486 and no debris, for a slower computer: a crowded fight stays smooth (the picture keeps its size). It can be switched in flight; a host on it also brings fewer extra enemies for the group"><input type="checkbox" id="qLow"> Low detail</label>
@@ -493,7 +538,7 @@
       </details>
       <div id="privateRow">
       <label class="check" id="privateLabel" title="Your room is not offered to the pilots in the lobby who press Join open game (nor is the room of a host who ticks it): only its code or its link brings somebody in. A private room can have a password too, in the box that appears. Not remembered: off on every visit"><input type="checkbox" id="private"> Private</label>
-      <input type="text" id="roomPassword" hidden maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Password (optional)" title="A password for a private room, if you want one: with it set, a game flies only with the games that were given the same one, so tell it to the pilots you fly with (they tick Private and type it here before flying). Empty: no password. It keeps strangers who know the room's code out of the game; the room's seats and its chat it does not close. Not remembered">
+      <input type="text" id="roomPassword" hidden maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Password (optional)" title="A password for a private room, if you want one: with it set, a game flies only with the games that were given the same one, so tell it to the pilots you fly with (they tick Private and type it here before flying). Empty: no password. It keeps strangers who know the room's code out of the game; the room's seats and its chat it does not close. Not remembered">
       </div>
       </div>
       <div id="lobby" hidden>
@@ -568,6 +613,7 @@
     <div id="actions">
       <button type="button" id="fly" disabled>Fly</button>
       <button type="button" class="secondary" id="flySolo" hidden title="Fly the game alone, as it is, with its own wingman: the room becomes a room of one, nobody is told of it in the lobby and nobody can join">Fly Alone</button>
+      <button type="button" class="secondary" id="flySplit" hidden title="Two pilots at this computer, side by side, each at 640 x 400 (Wing Commander 1 and 2; Privateer, its open room or its crewed ship: the right pilot in the turret): the left pilot on the keyboard's left half (W A S D steer, Q E roll, Space guns, F missile, Tab afterburner, R V speed), the right pilot on the mouse (it steers, left button guns, right button missile, the wheel the next gun or missile, the middle button the next target) and the keys under the other hand (I K speed, J L roll, H afterburner, Enter missile). The mission this room has picked; just the two of you, no lobby server. The right pilot's game runs on another core of this computer (it comes through another site's page)">Split screen</button>
       <button type="button" class="secondary" id="fullscreen" hidden>Full screen</button>
       <label class="check" id="cinemaLabel" title="Cinema: the picture as large as this window allows, without full screen (the window's width, or its height when the window is too short). Kept in this browser"><input type="checkbox" id="cinema"> Cinema</label>
       <span id="status">Load the game files and join a room first.</span>
