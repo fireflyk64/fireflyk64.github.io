@@ -35,6 +35,10 @@ const CITIES = ["about", "badnews", "bluebird", "bruce", "deadwood", "finnigan",
 const SCENARIOS = [["dullsville", "Dullsville 1900: boredom"], ["san_francisco", "San Francisco 1906: earthquake"],
   ["hamburg", "Hamburg 1944: bombing"], ["bern", "Bern 1965: traffic"], ["tokyo", "Tokyo 1957: monster"],
   ["detroit", "Detroit 1972: crime"], ["boston", "Boston 2010: meltdown"], ["rio_de_janeiro", "Rio 2047: flooding"]];
+const TOOL_SOUNDS = { [TOOL.BULLDOZER]: "bulldozer", [TOOL.ROAD]: "road", [TOOL.RAILROAD]: "rail", [TOOL.WIRE]: "wire",
+  [TOOL.PARK]: "park", [TOOL.RESIDENTIAL]: "zone", [TOOL.COMMERCIAL]: "zone", [TOOL.INDUSTRIAL]: "zone",
+  [TOOL.POLICESTATION]: "police", [TOOL.FIRESTATION]: "fire", [TOOL.COALPOWER]: "coal", [TOOL.NUCLEARPOWER]: "coal",
+  [TOOL.STADIUM]: "stadium", [TOOL.SEAPORT]: "seaport", [TOOL.AIRPORT]: "airport" };
 const CLASSES = ["Village", "Town", "City", "Capital", "Metropolis", "Megalopolis"];
 const PROBLEMS = ["Crime", "Pollution", "Housing costs", "Taxes", "Traffic", "Unemployment", "Fires"];
 const LEVELS = ["Easy", "Medium", "Hard"];
@@ -295,7 +299,8 @@ const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < WORLD_W && ty < WORLD_H;
 
 function useTool(tx, ty, first, from) {
   if (!onMap(tx, ty) || !session.had) return;
-  if (tool === TOOL.QUERY) { if (first) { queryAt = { tx, ty }; sim.query(tx, ty); } return; }
+  if (tool === TOOL.QUERY) { if (first) { playSound("query"); queryAt = { tx, ty }; sim.query(tx, ty); } return; }
+  if (first) playSound(TOOL_SOUNDS[tool] || "build");
   if (first) session.submit(["t", tool, tx, ty, tx, ty, 1]);
   else session.submit(["t", tool, from[0], from[1], tx, ty, 0]);
 }
@@ -458,6 +463,9 @@ function onSimEvent(kind, a, b, c, d, text, actor) {
       queryAt = null;
       break;
     }
+    case EV.BUDGET:
+      if (!sim.refresh()[S.AUTO_BUDGET]) addNews("A new year: the budget is in your hands (Budget).", -1, -1);
+      break;
     case EV.EARTHQUAKE: shakeUntil = performance.now() + 3000; break;
     case EV.WIN: banner("The scenario is won. The city is yours to keep building."); break;
     case EV.LOSE: banner("The scenario is lost. You can keep playing, or start another city."); break;
@@ -495,6 +503,8 @@ $("stage").addEventListener("pointerdown", () => document.body.classList.remove(
 // ---------------------------------------------------------------- dialogs
 
 const focused = (el) => document.activeElement === el;
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("toggle", () => { $("zone").hidden = true; });
+for (const b of document.querySelectorAll("#side button")) b.addEventListener("click", () => { $("zone").hidden = true; });
 function drawBudget() {
   if (!$("budgetDlg").open) return;
   const st = sim.st;
@@ -542,6 +552,42 @@ function drawEval() {
   body.append(big, table, h, probs);
 }
 $("evalBtn").addEventListener("click", () => { $("evalDlg").showModal(); drawEval(); });
+
+const GRAPHS = [["Residential", "#58c26a", S.P_RES_HIST], ["Commercial", "#5b9bf0", S.P_COM_HIST], ["Industrial", "#e7c64a", S.P_IND_HIST],
+  ["Funds", "#8fd694", S.P_MONEY_HIST], ["Crime", "#e0605a", S.P_CRIME_HIST], ["Pollution", "#b08a5a", S.P_POLLUTION_HIST]];
+const graphOn = GRAPHS.map(() => true);
+GRAPHS.forEach(([label, color], i) => {
+  const l = document.createElement("label"), c = document.createElement("input"), k = document.createElement("i");
+  c.type = "checkbox"; c.checked = true; k.style.background = color;
+  c.addEventListener("change", () => { graphOn[i] = c.checked; drawGraph(); });
+  l.append(c, k, label);
+  $("graphKey").append(l);
+});
+function drawGraph() {
+  if (!$("graphDlg").open) return;
+  const st = sim.refresh(), h16 = sim.mod.HEAP16, cv = $("graph"), g = cv.getContext("2d");
+  const span = +document.querySelector('input[name="span"]:checked').value; // 0: 120 months, 1: 120 years
+  const W = cv.width, H = cv.height, pad = 8;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = "#36414c"; g.lineWidth = 1;
+  for (let k = 0; k <= 10; k++) { const x = pad + (W - 2 * pad) * k / 10; g.beginPath(); g.moveTo(x, pad); g.lineTo(x, H - pad); g.stroke(); }
+  const series = GRAPHS.map(([, , ptr]) => { const base = (st[ptr] >> 1) + span * 120; return Array.from({ length: 120 }, (_, k) => h16[base + k]); });
+  // the three zone curves share one scale, as in the game; the others run 0 to 255
+  const zoneMax = Math.max(255, ...series[0], ...series[1], ...series[2]);
+  series.forEach((v, i) => {
+    if (!graphOn[i]) return;
+    const max = i < 3 ? zoneMax : 255;
+    g.strokeStyle = GRAPHS[i][1]; g.lineWidth = 3; g.lineJoin = "round";
+    g.beginPath();
+    for (let k = 0; k < 120; k++) { // index 0 is the newest: it goes on the right
+      const x = W - pad - (W - 2 * pad) * k / 119, y = H - pad - (H - 2 * pad) * Math.max(0, Math.min(max, v[k])) / max;
+      if (k) g.lineTo(x, y); else g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+}
+$("graphBtn").addEventListener("click", () => { $("graphDlg").showModal(); drawGraph(); });
+for (const r of document.querySelectorAll('input[name="span"]')) r.addEventListener("change", drawGraph);
 
 const shared = () => !!room && session.playerIds.length > 1;
 const sure = (what) => !shared() || confirm(what + " replaces the city for everyone in the room. Go on?");
@@ -683,7 +729,41 @@ $("invite").addEventListener("click", async () => {
   setTimeout(() => { $("invite").textContent = "Copy invite link"; }, 2000);
 });
 
+const chatLog = [];
+let lastSaid = 0;
+function addChat(id, name, text) {
+  chatLog.push({ id, name, text });
+  if (chatLog.length > 40) chatLog.shift();
+  const ol = $("chatLog");
+  ol.textContent = "";
+  for (const c of chatLog) {
+    const li = document.createElement("li"), b = document.createElement("b");
+    b.textContent = c.name; b.style.color = colorOf(c.id);
+    li.append(b, c.text);
+    ol.append(li);
+  }
+  ol.scrollTop = ol.scrollHeight;
+}
+$("say").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !room) return;
+  const text = cleanText($("say").value, 160), now = performance.now();
+  if (!text || now - lastSaid < 700) return;
+  lastSaid = now;
+  $("say").value = "";
+  session.sendOther({ t: "say", n: myName, s: text });
+  addChat(room.selfId, myName, text);
+});
+const saidAt = new Map(); // id -> time of its last line: one line a half second from anyone
 function onPeerMessage(from, msg) {
+  if (msg.t === "say") {
+    const now = performance.now(), text = cleanText(msg.s, 160);
+    if (!text || now - (saidAt.get(from) || 0) < 500 || !session.open.has(from)) return;
+    if (saidAt.size > 64) saidAt.clear();
+    saidAt.set(from, now);
+    addChat(from, cleanText(msg.n, 20) || "Player " + from, text);
+    if (!document.body.classList.contains("side") && matchMedia("(max-width: 820px)").matches) banner(text, 4000);
+    return;
+  }
   if (msg.t !== "p") return;
   if (peers.size >= 64 && !peers.has(from)) return;
   const x = Number(msg.x), y = Number(msg.y), tl = Number(msg.tool);
@@ -727,6 +807,7 @@ function drawRoom() {
       : ids.length === 1 ? "Room " + room.code + " is open. Nobody else is here yet: send a friend the link."
       : ids.length + " players are building in room " + room.code + ".";
   }
+  $("chat").hidden = !inRoom || st === "joining";
   const ul = $("players");
   ul.textContent = "";
   if (!inRoom || st === "joining") return;
@@ -775,7 +856,7 @@ function frame(now) {
   sendHand(now);
   if (now - lastSlow > 250) {
     lastSlow = now;
-    drawBar(); drawMini(); drawBudget(); drawEval();
+    drawBar(); drawMini(); drawBudget(); drawEval(); drawGraph();
     if (roomDirty) drawRoom();
   }
   if (now - lastSave > 20000) { lastSave = now; saveNow(); }
@@ -787,6 +868,6 @@ addEventListener("resize", () => { resize(); clampCam(); });
 setInterval(() => { roomDirty = true; }, 1000);
 
 // For the tests and the curious.
-window.mt = { sim, session, S, TOOL, cam, goTo, setTool, join, leave, get room() { return room; }, peers, news };
+window.mt = { sim, session, S, TOOL, cam, goTo, setTool, join, leave, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();

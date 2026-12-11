@@ -63,6 +63,14 @@ main { flex: 1; display: flex; min-height: 0; }
 #players li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 #players li i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 #players li small { color: var(--dim); }
+#chat { margin-top: 8px; }
+#chatLog { list-style: none; margin: 0 0 6px; padding: 0; max-height: 120px; overflow-y: auto; font-size: 13px; overflow-wrap: anywhere; }
+#chatLog b { font-weight: 600; margin-right: 5px; }
+#say { width: 100%; }
+#graph { width: 100%; height: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+#graphKey { margin: 8px 0; gap: 4px 12px; font-size: 13px; }
+#graphKey label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+#graphKey i { width: 12px; height: 3px; display: inline-block; }
 #mini { width: 100%; height: auto; display: block; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; touch-action: none; }
 #news { margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 13px; }
 #news li { padding: 1px 0; cursor: default; } #news li.at { cursor: pointer; } #news li.at:hover { color: var(--fg); }
@@ -78,6 +86,7 @@ dialog form { margin-top: 14px; text-align: right; }
 .line { display: flex; justify-content: space-between; margin: 6px 0; color: var(--dim); } .line b { color: var(--fg); }
 .check { display: flex; gap: 8px; align-items: baseline; margin: 8px 0; } .check small { color: var(--dim); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.grid.wide { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .grid button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warn { color: var(--warn); } .hint { color: var(--dim); font-size: 13px; }
 #evalBody table { width: 100%; border-collapse: collapse; } #evalBody td { padding: 3px 0; } #evalBody td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
