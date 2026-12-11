@@ -3,14 +3,15 @@
 // Micropolis Together, a modified version of Micropolis. GPL-3.0-or-later
 // with the additional terms of MicropolisGPLLicenseNotice.md.
 
-import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, base64ToBytes, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP } from "./sim.js";
+import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, base64ToBytes } from "./sim.js";
 import { Session } from "./session.js";
 import { joinRoom, CODE_RE } from "./net.js";
 import { MESSAGES, ZONE_KINDS, ZONE_LEVELS } from "./strings.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const TILE = 16, MAP_PW = WORLD_W * TILE, MAP_PH = WORLD_H * TILE;
+const TILE = 16, DPW = WORLD_W * TILE, DPH = WORLD_H * TILE; // one district in map pixels
+let MAP_PW = DPW, MAP_PH = DPH;                               // the whole world: districts side by side
 const PAN = -1; // the hand: not an engine tool
 const PWRBIT = 0x8000, ZONEBIT = 0x0400, LOMASK = 0x03ff, LIGHTNING = 827;
 const COLORS = ["#ff6b6b", "#4dabf7", "#ffd43b", "#69db7c", "#da77f2", "#ffa94d", "#38d9a9", "#f783ac",
@@ -43,6 +44,10 @@ const CLASSES = ["Village", "Town", "City", "Capital", "Metropolis", "Megalopoli
 const PROBLEMS = ["Crime", "Pollution", "Housing costs", "Taxes", "Traffic", "Unemployment", "Fires"];
 const LEVELS = ["Easy", "Medium", "Hard"];
 
+// Districts are named like squares on a map: A1 is the top left one.
+const distName = (d) => String.fromCharCode(65 + (d % sim.gw)) + (1 + Math.floor(d / sim.gw));
+const isWorld = () => sim.gw * sim.gh > 1;
+
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
@@ -51,6 +56,29 @@ const store = {
 const loadImage = (src) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("cannot load " + src)); i.src = src; });
 const randomSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
 const cleanText = (s, n) => (typeof s === "string" ? s : "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, n);
+
+// Saved cities live in IndexedDB: a world of 64 districts is too much for localStorage.
+const db = await new Promise((ok) => {
+  try {
+    const r = indexedDB.open("micropolis-together", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = r.onblocked = () => ok(null);
+  } catch { ok(null); }
+});
+const saves = {
+  get(k) {
+    return new Promise((ok) => {
+      if (!db) return ok(null);
+      try {
+        const r = db.transaction("kv").objectStore("kv").get(k);
+        r.onsuccess = () => ok(r.result ?? null);
+        r.onerror = () => ok(null);
+      } catch { ok(null); }
+    });
+  },
+  set(k, v) { if (db) try { db.transaction("kv", "readwrite").objectStore("kv").put(v, k); } catch { /* full or closing */ } },
+};
 
 // ---------------------------------------------------------------- start
 
@@ -74,14 +102,32 @@ sim.onEvent = onSimEvent;
 
 // ---------------------------------------------------------------- the map picture
 
-// The whole map is kept drawn in one canvas; each frame only tiles that changed are redrawn.
-const mapCanvas = document.createElement("canvas");
-mapCanvas.width = MAP_PW; mapCanvas.height = MAP_PH;
-const mapCtx = mapCanvas.getContext("2d");
-const drawn = new Uint16Array(WORLD_W * WORLD_H).fill(0xffff);
+// Each district in view is kept drawn in a canvas of its own, and each frame only
+// its tiles that changed are redrawn. Zoomed far out, a district is drawn with
+// 4-pixel tiles instead, so that the whole world costs little.
+const SMALL = 4;
+const smallTiles = document.createElement("canvas");
+smallTiles.width = tilesImg.width / (TILE / SMALL); smallTiles.height = tilesImg.height / (TILE / SMALL);
+{
+  const g = smallTiles.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(tilesImg, 0, 0, smallTiles.width, smallTiles.height);
+}
+const pictures = new Map(); // district * 2 + small -> { canvas, ctx, drawn, used }
+let frameNo = 0;
+const MAX_FULL_PICTURES = 9;
 
-function drawTiles(blink) {
-  const map = sim.map;
+function picture(d, small, blink) {
+  const key = d * 2 + (small ? 1 : 0), px = small ? SMALL : TILE;
+  let p = pictures.get(key);
+  if (!p) {
+    const canvas = document.createElement("canvas");
+    canvas.width = WORLD_W * px; canvas.height = WORLD_H * px;
+    p = { canvas, ctx: canvas.getContext("2d"), drawn: new Uint16Array(WORLD_W * WORLD_H).fill(0xffff), used: 0, small };
+    pictures.set(key, p);
+  }
+  p.used = frameNo;
+  const map = sim.maps[d], drawn = p.drawn, g = p.ctx, src = small ? smallTiles : tilesImg;
   for (let x = 0, i = 0; x < WORLD_W; x++) {
     for (let y = 0; y < WORLD_H; y++, i++) {
       const v = map[i];
@@ -90,14 +136,52 @@ function drawTiles(blink) {
       if (t >= 960) t = 0;
       if (drawn[i] !== t) {
         drawn[i] = t;
-        mapCtx.drawImage(tilesImg, (t & 15) * TILE, (t >> 4) * TILE, TILE, TILE, x * TILE, y * TILE, TILE, TILE);
+        g.drawImage(src, (t & 15) * px, (t >> 4) * px, px, px, x * px, y * px, px, px);
       }
     }
   }
+  return p.canvas;
 }
+// Drop the full-size pictures of districts that went out of view, oldest first.
+function forgetPictures() {
+  let full = [];
+  for (const [key, p] of pictures) if (!p.small && p.used !== frameNo) full.push([key, p]);
+  let n = 0;
+  for (const p of pictures.values()) if (!p.small) n++;
+  full.sort((a, b) => a[1].used - b[1].used);
+  for (const [key, p] of full) {
+    if (n <= MAX_FULL_PICTURES) break;
+    p.canvas.width = p.canvas.height = 0;
+    pictures.delete(key);
+    n--;
+  }
+}
+function forgetAllPictures() { for (const p of pictures.values()) p.drawn.fill(0xffff); }
 
 const cam = { x: MAP_PW / 2, y: MAP_PH / 2, zoom: 1 }; // map pixel at the centre of the view; screen px per map px (CSS px)
-const ZOOMS = [0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const ZOOMS = [0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const minZoom = () => (isWorld() ? ZOOMS[0] : 0.25); // far enough out to see all of it
+let worldKey = "";
+// The size of the world can change under us: a new city, a loaded one, the room's.
+function sizeWorld() {
+  const key = sim.gw + "x" + sim.gh;
+  MAP_PW = sim.gw * DPW; MAP_PH = sim.gh * DPH;
+  if (key === worldKey) return;
+  const first = !worldKey;
+  worldKey = key;
+  forgetAllPictures();
+  if (isWorld()) { // start in a district near the middle, close enough to build
+    cam.x = (Math.floor(sim.gw / 2) + 0.5) * DPW; cam.y = (Math.floor(sim.gh / 2) + 0.5) * DPH; cam.zoom = 0.5;
+  } else {
+    cam.x = MAP_PW / 2; cam.y = MAP_PH / 2;
+    if (!first) cam.zoom = 1;
+  }
+}
+// The district under the middle of the view: the one the bar and the dialogs speak of.
+function focusDistrict() {
+  const dx = Math.min(sim.gw - 1, Math.max(0, Math.floor(cam.x / DPW))), dy = Math.min(sim.gh - 1, Math.max(0, Math.floor(cam.y / DPH)));
+  return dy * sim.gw + dx;
+}
 let dpr = 1, vw = 1, vh = 1;
 
 function resize() {
@@ -115,7 +199,7 @@ function clampCam() {
 const toMapX = (sx) => cam.x + (sx - vw / 2) / cam.zoom;
 const toMapY = (sy) => cam.y + (sy - vh / 2) / cam.zoom;
 function zoomAt(sx, sy, z) {
-  z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], z));
+  z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(minZoom(), z));
   const mx = toMapX(sx), my = toMapY(sy);
   cam.zoom = z;
   cam.x = mx - (sx - vw / 2) / z; cam.y = my - (sy - vh / 2) / z;
@@ -145,12 +229,16 @@ function toolRect(tool, tx, ty) {
   const n = tool === PAN ? 1 : TOOL_SIZE[tool], off = n >= 3 ? 1 : 0;
   return [tx - off, ty - off, n];
 }
+// A building has to stand inside one district.
+const spansBorder = (rx, ry, n) => Math.floor(rx / WORLD_W) !== Math.floor((rx + n - 1) / WORLD_W) || Math.floor(ry / WORLD_H) !== Math.floor((ry + n - 1) / WORLD_H);
 
 function render(now) {
-  resize(); clampCam();
+  resize();
+  sim.refresh(); sizeWorld(); clampCam();
+  sim.focus = focusDistrict();
   sim.refresh();
+  frameNo++;
   const live = session.had && !session.bad;
-  if (live) drawTiles(Math.floor(now / 500) % 2 === 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0b0e10";
   ctx.fillRect(0, 0, view.width, view.height);
@@ -159,9 +247,32 @@ function render(now) {
   let ox = Math.round(view.width / 2 - cam.x * s), oy = Math.round(view.height / 2 - cam.y * s);
   if (now < shakeUntil) { ox += Math.round((Math.random() - 0.5) * 12 * dpr); oy += Math.round((Math.random() - 0.5) * 12 * dpr); }
   ctx.setTransform(s, 0, 0, s, ox, oy);
-  ctx.imageSmoothingEnabled = cam.zoom < 1;
-  ctx.drawImage(mapCanvas, 0, 0);
+  const small = cam.zoom < 0.5, blink = Math.floor(now / 500) % 2 === 0;
+  const hw = view.width / 2 / s, hh = view.height / 2 / s;
+  const dx0 = Math.max(0, Math.floor((cam.x - hw - 16) / DPW)), dx1 = Math.min(sim.gw - 1, Math.floor((cam.x + hw + 16) / DPW));
+  const dy0 = Math.max(0, Math.floor((cam.y - hh - 16) / DPH)), dy1 = Math.min(sim.gh - 1, Math.floor((cam.y + hh + 16) / DPH));
+  ctx.imageSmoothingEnabled = small ? cam.zoom < 0.25 : cam.zoom < 1;
+  for (let dy = dy0; dy <= dy1; dy++) {
+    for (let dx = dx0; dx <= dx1; dx++) ctx.drawImage(picture(dy * sim.gw + dx, small, blink), dx * DPW, dy * DPH, DPW, DPH);
+  }
+  forgetPictures();
   ctx.imageSmoothingEnabled = false;
+  if (isWorld()) { // the borders between districts, and their names
+    ctx.strokeStyle = "#ffffff55"; ctx.lineWidth = Math.max(1, 1.5 / cam.zoom);
+    ctx.setLineDash([8 / cam.zoom, 8 / cam.zoom]);
+    ctx.beginPath();
+    for (let dx = Math.max(1, dx0); dx <= dx1; dx++) { ctx.moveTo(dx * DPW, dy0 * DPH); ctx.lineTo(dx * DPW, (dy1 + 1) * DPH); }
+    for (let dy = Math.max(1, dy0); dy <= dy1; dy++) { ctx.moveTo(dx0 * DPW, dy * DPH); ctx.lineTo((dx1 + 1) * DPW, dy * DPH); }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = `600 ${Math.round(13 / cam.zoom)}px system-ui, sans-serif`;
+    ctx.textBaseline = "top";
+    for (let dy = dy0; dy <= dy1; dy++) for (let dx = dx0; dx <= dx1; dx++) {
+      const label = distName(dy * sim.gw + dx), x = dx * DPW + 5 / cam.zoom, y = dy * DPH + 4 / cam.zoom;
+      ctx.fillStyle = "#000a"; ctx.fillText(label, x + 1 / cam.zoom, y + 1 / cam.zoom);
+      ctx.fillStyle = "#fffc"; ctx.fillText(label, x, y);
+    }
+  }
   const sp = sim.sprites();
   for (let k = 0; k < sp.n; k++) {
     const o = k * 8, img = spriteImage(sp.w[o], sp.w[o + 1]);
@@ -185,8 +296,9 @@ function render(now) {
   if (hand.over && tool !== PAN) {
     const [rx, ry, n] = toolRect(tool, hand.tx, hand.ty);
     ctx.lineWidth = lw;
-    ctx.strokeStyle = room ? colorOf(room.selfId) : "#fff";
-    ctx.fillStyle = "#ffffff22";
+    const bad = spansBorder(rx, ry, n);
+    ctx.strokeStyle = bad ? "#ff5a4d" : room ? colorOf(room.selfId) : "#fff";
+    ctx.fillStyle = bad ? "#ff5a4d44" : "#ffffff22";
     ctx.fillRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
     ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
   }
@@ -208,52 +320,74 @@ const tileColor = (() => {
   return out;
 })();
 const miniSmall = document.createElement("canvas");
-miniSmall.width = WORLD_W; miniSmall.height = WORLD_H;
 const miniSmallCtx = miniSmall.getContext("2d");
-const miniData = miniSmallCtx.createImageData(WORLD_W, WORLD_H);
+let miniData = null;
 
 function drawMini() {
-  const st = sim.refresh(), map = sim.map, heap = sim.mod.HEAPU8, heap16 = sim.mod.HEAP16;
+  sim.refresh();
+  const heap = sim.mod.HEAPU8, heap16 = sim.mod.HEAP16, gw = sim.gw;
+  // one pixel a tile for a city; for a world, one pixel for 4 x 4 tiles, showing the most built-up of them
+  const step = isWorld() ? Math.max(1, Math.round(sim.tilesW / mini.width)) : 1;
+  const W = Math.floor(sim.tilesW / step), H = Math.floor(sim.tilesH / step);
+  if (!miniData || miniData.width !== W || miniData.height !== H) {
+    miniSmall.width = W; miniSmall.height = H;
+    miniData = miniSmallCtx.createImageData(W, H);
+  }
   const mode = $("overlay").value, px = miniData.data;
   const bytes = { pop: S.P_POP_DENSITY, traffic: S.P_TRAFFIC, pollution: S.P_POLLUTION, crime: S.P_CRIME, value: S.P_LAND_VALUE }[mode];
   const shorts = { growth: S.P_GROWTH, fire: S.P_FIRE_EFFECT, police: S.P_POLICE_EFFECT }[mode];
-  for (let y = 0; y < WORLD_H; y++) {
-    for (let x = 0; x < WORLD_W; x++) {
-      const v = map[x * WORLD_H + y], c = tileColor[v & LOMASK], o = (y * WORLD_W + x) * 4;
-      let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+  const states = bytes !== undefined || shorts !== undefined ? sim.maps.map((_, d) => sim.stateOf(d)) : null;
+  for (let py = 0; py < H; py++) {
+    for (let pxl = 0; pxl < W; pxl++) {
+      const X0 = pxl * step, Y0 = py * step, d = Math.floor(Y0 / WORLD_H) * gw + Math.floor(X0 / WORLD_W);
+      const map = sim.maps[d], lx = X0 % WORLD_W, ly = Y0 % WORLD_H;
+      let v = map[lx * WORLD_H + ly], x = lx, y = ly;
+      for (let a = 0; a < step; a++) for (let b = 0; b < step; b++) {
+        const w = map[(lx + a) * WORLD_H + ly + b];
+        if ((w & LOMASK) > (v & LOMASK) && (w & LOMASK) < 960) { v = w; x = lx + a; y = ly + b; }
+      }
+      const c = tileColor[v & LOMASK], o = (py * W + pxl) * 4;
+      let r = c & 255, g = (c >> 8) & 255, bl = (c >> 16) & 255;
       if (mode !== "none") {
-        const grey = (r * 3 + g * 5 + b * 2) / 20 + 20; // dim the city under an overlay
-        r = g = b = grey;
+        const grey = (r * 3 + g * 5 + bl * 2) / 20 + 20; // dim the city under an overlay
+        r = g = bl = grey;
         let a = 0, cr = 255, cg = 60, cb = 40;
         if (mode === "power") {
           if (v & ZONEBIT) { a = 1; if (v & PWRBIT) { cr = 80; cg = 220; cb = 90; } }
           else if (v & 0x4000 && (v & LOMASK) !== 0) { a = 0.5; cr = 230; cg = 210; cb = 60; }
         } else if (bytes !== undefined) {
-          const val = heap[st[bytes] + (x >> 1) * 50 + (y >> 1)];
+          const val = heap[states[d][bytes] + (x >> 1) * 50 + (y >> 1)];
           a = Math.min(1, val / 160);
           if (mode === "value") { cr = 80; cg = 200; cb = 255; }
         } else if (shorts !== undefined) {
-          const val = heap16[(st[shorts] >> 1) + (x >> 3) * 13 + (y >> 3)];
+          const val = heap16[(states[d][shorts] >> 1) + (x >> 3) * 13 + (y >> 3)];
           if (mode === "growth") { a = Math.min(1, Math.abs(val) / 100); if (val > 0) { cr = 80; cg = 220; cb = 90; } }
           else { a = Math.min(1, val / 600); cr = 90; cg = 150; cb = 255; }
         }
         a *= 0.85;
-        r += (cr - r) * a; g += (cg - g) * a; b += (cb - b) * a;
+        r += (cr - r) * a; g += (cg - g) * a; bl += (cb - bl) * a;
       }
-      px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255;
+      px[o] = r; px[o + 1] = g; px[o + 2] = bl; px[o + 3] = 255;
     }
   }
   miniSmallCtx.putImageData(miniData, 0, 0);
   mctx.imageSmoothingEnabled = false;
   mctx.drawImage(miniSmall, 0, 0, mini.width, mini.height);
   const k = mini.width / MAP_PW;
+  if (isWorld()) {
+    mctx.strokeStyle = "#ffffff30"; mctx.lineWidth = 1;
+    mctx.beginPath();
+    for (let i = 1; i < sim.gw; i++) { const x = Math.round(i * DPW * k) + 0.5; mctx.moveTo(x, 0); mctx.lineTo(x, mini.height); }
+    for (let i = 1; i < sim.gh; i++) { const y = Math.round(i * DPH * k) + 0.5; mctx.moveTo(0, y); mctx.lineTo(mini.width, y); }
+    mctx.stroke();
+  }
   mctx.strokeStyle = "#fff"; mctx.lineWidth = 1;
   mctx.strokeRect(Math.round((cam.x - vw / 2 / cam.zoom) * k) + 0.5, Math.round((cam.y - vh / 2 / cam.zoom) * k) + 0.5,
-    Math.round(vw / cam.zoom * k), Math.round(vh / cam.zoom * k));
+    Math.max(3, Math.round(vw / cam.zoom * k)), Math.max(3, Math.round(vh / cam.zoom * k)));
   for (const [id, p] of peers) {
     if (!p.on) continue;
     mctx.fillStyle = colorOf(id);
-    mctx.fillRect(p.x * 2 - 2, p.y * 2 - 2, 5, 5);
+    mctx.fillRect(Math.round(p.x * TILE * k) - 2, Math.round(p.y * TILE * k) - 2, 5, 5);
   }
 }
 function miniGo(e) {
@@ -295,7 +429,7 @@ let pinch = null;
 
 const local = (e) => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const tileAt = (sx, sy) => [Math.floor(toMapX(sx) / TILE), Math.floor(toMapY(sy) / TILE)];
-const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < WORLD_W && ty < WORLD_H;
+const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < sim.tilesW && ty < sim.tilesH;
 
 function useTool(tx, ty, first, from) {
   if (!onMap(tx, ty) || !session.had) return;
@@ -337,7 +471,7 @@ view.addEventListener("pointermove", (e) => {
   if (pinch && pointers.size >= 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-    cam.zoom = Math.min(4, Math.max(0.25, pinch.zoom * d / Math.max(1, pinch.d)));
+    cam.zoom = Math.min(4, Math.max(minZoom(), pinch.zoom * d / Math.max(1, pinch.d)));
     cam.x = pinch.mx - (cx - vw / 2) / cam.zoom; cam.y = pinch.my - (cy - vh / 2) / cam.zoom;
     clampCam();
     return;
@@ -395,8 +529,9 @@ function keyPan(dt) {
 
 // ---------------------------------------------------------------- what the city says
 
-function addNews(text, x, y) {
-  const at = x >= 0 && y >= 0 && x < WORLD_W && y < WORLD_H ? [x, y] : null;
+function addNews(text, x, y, dist = -1) {
+  const at = onMap(x, y) ? [x, y] : null;
+  if (dist >= 0 && isWorld()) text = distName(dist) + ": " + text;
   if (news.length && news[0].text === text && performance.now() - news[0].t < 4000) return;
   news.unshift({ text, at, t: performance.now() });
   if (news.length > 12) news.length = 12;
@@ -431,18 +566,20 @@ function banner(text, ms = 8000) {
   banner.timer = setTimeout(() => { b.hidden = true; }, ms);
 }
 
-function onSimEvent(kind, a, b, c, d, text, actor) {
+function onSimEvent(kind, a, b, c, d, text, actor, dist) {
   const mine = actor === session.selfId;
   switch (kind) {
     case EV.MESSAGE: {
       if (actor && !mine) break; // "not enough funds" is for the one who tried
+      // an empty district's advice ("more residential zones needed") is noise, unless it is the one in view
+      if (!actor && isWorld() && dist !== sim.focus && sim.stateOf(dist)[S.POP] === 0) break;
       const msg = MESSAGES[a - 1];
-      if (msg && msg !== "x") addNews(msg, b, c);
+      if (msg && msg !== "x") addNews(msg, b, c, actor ? -1 : dist);
       break;
     }
     case EV.SOUND: {
       const [channel, name] = text.split("/");
-      if (channel === "interface" ? mine : true) playSound(name);
+      if (channel === "interface" ? mine : dist === sim.focus) playSound(name); // the city's noise: the district in view
       break;
     }
     case EV.ZONE: {
@@ -466,10 +603,10 @@ function onSimEvent(kind, a, b, c, d, text, actor) {
     case EV.BUDGET:
       if (!sim.refresh()[S.AUTO_BUDGET]) addNews("A new year: the budget is in your hands (Budget).", -1, -1);
       break;
-    case EV.EARTHQUAKE: shakeUntil = performance.now() + 3000; break;
+    case EV.EARTHQUAKE: if (dist === sim.focus) shakeUntil = performance.now() + 3000; break;
     case EV.WIN: banner("The scenario is won. The city is yours to keep building."); break;
     case EV.LOSE: banner("The scenario is lost. You can keep playing, or start another city."); break;
-    case EV.LOADED: drawn.fill(0xffff); break;
+    case EV.LOADED: forgetAllPictures(); break;
     default: break;
   }
 }
@@ -479,11 +616,12 @@ function onSimEvent(kind, a, b, c, d, text, actor) {
 let lastName = "";
 function drawBar() {
   const st = sim.refresh();
-  if (sim.cityName !== lastName) { lastName = sim.cityName; $("cityName").textContent = lastName; document.title = lastName + " · Micropolis Together"; }
+  const shown = sim.cityName + (isWorld() ? " · " + distName(sim.focus) : "");
+  if (shown !== lastName) { lastName = shown; $("cityName").textContent = shown; document.title = sim.cityName + " · Micropolis Together"; }
   const t = st[S.CITY_TIME];
   $("date").textContent = MONTHS[Math.floor(t / 4) % 12] + " " + (Math.floor(t / 48) + st[S.START_YEAR]);
   $("funds").textContent = money(st[S.FUNDS]);
-  $("pop").textContent = st[S.POP].toLocaleString("en-US");
+  $("pop").textContent = st[S.WORLD_POP].toLocaleString("en-US");
   const bars = $("rci").querySelectorAll("b");
   [st[S.RES_VALVE] / 2000, st[S.COM_VALVE] / 1500, st[S.IND_VALVE] / 1500].forEach((v, i) => {
     v = Math.max(-1, Math.min(1, v));
@@ -517,11 +655,15 @@ function drawBudget() {
   $("taxFund").textContent = money(st[S.TAX_FUND]);
   $("budgetFunds").textContent = money(st[S.FUNDS]);
   $("autoBudget").checked = !!st[S.AUTO_BUDGET];
+  $("budgetAllRow").hidden = !isWorld();
+  $("budgetWhere").textContent = isWorld() ? "district " + distName(sim.focus) + ", one treasury for the world" : "one budget for everyone in the room";
 }
+// A world's tax and funding are each district's own, unless the box says all of them.
+const budgetScope = () => (isWorld() && !$("budgetAll").checked ? sim.focus : -1);
 $("budgetBtn").addEventListener("click", () => { $("budgetDlg").showModal(); drawBudget(); });
-$("tax").addEventListener("change", () => session.submit(["tax", +$("tax").value]));
+$("tax").addEventListener("change", () => session.submit(["tax", +$("tax").value, budgetScope()]));
 for (const id of ["road", "police", "fire"]) {
-  $(id).addEventListener("change", () => { session.submit(["fund", +$("road").value, +$("police").value, +$("fire").value]); $(id).blur(); });
+  $(id).addEventListener("change", () => { session.submit(["fund", +$("road").value, +$("police").value, +$("fire").value, budgetScope()]); $(id).blur(); });
 }
 $("tax").addEventListener("change", () => $("tax").blur());
 $("autoBudget").addEventListener("change", () => session.submit(["opt", 0, $("autoBudget").checked ? 1 : 0]));
@@ -529,6 +671,7 @@ $("autoBudget").addEventListener("change", () => session.submit(["opt", 0, $("au
 function drawEval() {
   if (!$("evalDlg").open) return;
   const st = sim.st, rows = [];
+  if (isWorld()) rows.push(["District", distName(sim.focus)], ["World population", st[S.WORLD_POP].toLocaleString("en-US")]);
   rows.push(["City class", CLASSES[st[S.CLASS]] || ""], ["Population", st[S.POP].toLocaleString("en-US") + " (" + (st[S.POP_DELTA] >= 0 ? "+" : "") + st[S.POP_DELTA].toLocaleString("en-US") + ")"],
     ["Assessed value", money(st[S.ASSESSED])], ["Level", LEVELS[st[S.LEVEL]] || ""],
     ["Is the mayor doing a good job?", st[S.YES] + "% yes"]);
@@ -615,18 +758,20 @@ SCENARIOS.forEach(([f, title], i) => {
 });
 $("cityBtn").addEventListener("click", () => {
   $("cityShared").hidden = !shared();
-  $("restoreBtn").hidden = !store.get("mt-before-room");
+  $("restoreBtn").hidden = !hasStash;
   $("cityDlg").showModal();
 });
 $("newBtn").addEventListener("click", () => {
   if (!sure("A new city")) return;
-  session.submit(["gen", randomSeed(), +$("level").value, "Micropolis"]);
+  const g = +$("size").value;
+  session.submit(["gen", randomSeed(), +$("level").value, "Micropolis", g, g]);
   $("cityDlg").close();
 });
 $("saveBtn").addEventListener("click", () => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([sim.saveCity()], { type: "application/octet-stream" }));
-  a.download = (sim.cityName.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "city") + ".cty";
+  sim.refresh();
+  a.href = URL.createObjectURL(new Blob([isWorld() ? sim.saveWorld() : sim.saveCity(0)], { type: "application/octet-stream" }));
+  a.download = (sim.cityName.replace(/[^A-Za-z0-9 _-]/g, "").trim() || "city") + (isWorld() ? ".mtw" : ".cty");
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
@@ -635,17 +780,20 @@ $("fileInput").addEventListener("change", async () => {
   const f = $("fileInput").files[0];
   $("fileInput").value = "";
   if (!f) return;
-  if (f.size !== CITY_FILE_BYTES && f.size !== CITY_FILE_BYTES_MOP) { alert("That is not a Micropolis city file (.cty of 27,120 bytes)."); return; }
-  const name = cleanText(f.name.replace(/\.cty$/i, ""), 40) || "City";
+  const name = cleanText(f.name.replace(/\.(cty|mtw)$/i, ""), 40) || "City";
+  if (f.size > 64 + 64 * (CITY_FILE_BYTES + 1)) { alert("That is not a city or world file of this game."); return; }
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const world = Sim.worldCommands(bytes, randomSeed);
+  if (!world && f.size !== CITY_FILE_BYTES && f.size !== CITY_FILE_BYTES_MOP) { alert("That is not a Micropolis city file (.cty of 27,120 bytes) or a world file (.mtw)."); return; }
   if (!sure(name)) return;
-  session.submit(["load", bytesToBase64(new Uint8Array(await f.arrayBuffer())), randomSeed(), 0, name]);
+  if (world) for (const c of world) session.submit(c);
+  else session.submit(["load", bytesToBase64(bytes), randomSeed(), 0, name]);
   $("cityDlg").close();
 });
-$("restoreBtn").addEventListener("click", () => {
-  let saved = null;
-  try { saved = JSON.parse(store.get("mt-before-room")); } catch { saved = null; }
-  if (!saved || !sure(saved.name || "Your city")) return;
-  session.submit(["load", saved.city, randomSeed(), 0, saved.name]);
+$("restoreBtn").addEventListener("click", async () => {
+  const cmds = savedCommands(await saves.get("mt-before-room"));
+  if (!cmds || !sure("Your city")) return;
+  for (const c of cmds) session.submit(c);
   $("cityDlg").close();
 });
 
@@ -653,7 +801,7 @@ $("disasterBtn").addEventListener("click", () => $("disasterDlg").showModal());
 for (const b of $("disasterDlg").querySelectorAll("[data-disaster]")) {
   b.addEventListener("click", () => {
     if (shared() && !confirm(b.textContent + ": in everyone's city. Go on?")) return;
-    session.submit(["disaster", +b.dataset.disaster]);
+    session.submit(["disaster", +b.dataset.disaster, sim.focus]);
     $("disasterDlg").close();
   });
 }
@@ -679,9 +827,29 @@ $("name").addEventListener("change", () => {
 });
 $("code").value = cleanText(decodeURIComponent(location.hash.slice(1)) || params.get("room") || "", 32);
 
-function saveNow(key = "mt-city") {
+let hasStash = !!(await saves.get("mt-before-room"));
+// leaving: the page is going away, and IndexedDB may not finish writing. A copy goes
+// into localStorage too, which writes at once; the newer of the two is used next time.
+function saveNow(key = "mt-city", leaving = false) {
   if (!session.had || session.bad) return;
-  store.set(key, JSON.stringify({ name: sim.cityName, city: bytesToBase64(sim.saveCity()), at: Date.now() }));
+  sim.refresh();
+  const rec = { name: sim.cityName, at: Date.now() };
+  if (isWorld()) rec.world = sim.saveWorld(); else rec.city = sim.saveCity(0);
+  saves.set(key, rec);
+  if (key === "mt-before-room") hasStash = true;
+  if (leaving || !db) {
+    const text = JSON.stringify({ name: rec.name, at: rec.at, [rec.world ? "world" : "city"]: bytesToBase64(rec.world || rec.city) });
+    if (!store.set(key, text)) store.del(key); // too big for it: an old copy must not win
+  }
+}
+// The commands that bring a saved record back, or null.
+function savedCommands(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  if (rec.world instanceof Uint8Array) return Sim.worldCommands(rec.world, randomSeed);
+  if (typeof rec.world === "string") { try { return Sim.worldCommands(base64ToBytes(rec.world), randomSeed); } catch { return null; } }
+  if (rec.city instanceof Uint8Array) return [["load", bytesToBase64(rec.city), randomSeed(), 0, rec.name]];
+  if (typeof rec.city === "string") return [["load", rec.city, randomSeed(), 0, rec.name]]; // as older versions kept it
+  return null;
 }
 
 async function join() {
@@ -824,17 +992,19 @@ function drawRoom() {
 
 // The city from the last visit, or fresh land.
 {
-  let saved = null;
-  try { saved = JSON.parse(store.get("mt-city") || "null"); } catch { saved = null; }
+  let saved = await saves.get("mt-city"), quick = null;
+  try { quick = JSON.parse(store.get("mt-city") || "null"); } catch { quick = null; }
+  if (quick && (!saved || !(saved.at >= (quick.at || 0)))) saved = quick; // written as the page closed, or by an older version
+  const cmds = savedCommands(saved);
   let ok = false;
-  if (saved && typeof saved.city === "string") {
-    const seed = randomSeed();
-    session.submit(["load", saved.city, seed, 0, saved.name]);
-    ok = sim.refresh()[S.CITY_ID] === seed;
+  if (cmds) {
+    for (const c of cmds) session.submit(c);
+    ok = sim.refresh()[S.CITY_ID] === cmds[0][cmds[0][0] === "gen" ? 1 : 2];
   }
   if (!ok) session.submit(["gen", randomSeed(), 0, "Micropolis"]);
   session.submit(["speed", 2]);
 }
+sim.refresh(); sizeWorld(); // place the view now: once the page is up, only a change of world moves it
 
 // ---------------------------------------------------------------- the clocks
 
@@ -862,12 +1032,12 @@ function frame(now) {
   if (now - lastSave > 20000) { lastSave = now; saveNow(); }
 }
 requestAnimationFrame(frame);
-addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
-addEventListener("pagehide", () => saveNow());
+addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow("mt-city", true); });
+addEventListener("pagehide", () => saveNow("mt-city", true));
 addEventListener("resize", () => { resize(); clampCam(); });
 setInterval(() => { roomDirty = true; }, 1000);
 
 // For the tests and the curious.
-window.mt = { sim, session, S, TOOL, cam, goTo, setTool, join, leave, get room() { return room; }, peers, news, chatLog };
+window.mt = { sim, session, S, TOOL, cam, goTo, setTool, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();

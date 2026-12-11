@@ -101,13 +101,14 @@
 </main>
 
 <dialog id="budgetDlg">
-  <h2>Budget <small>one budget for everyone in the room</small></h2>
+  <h2>Budget <small id="budgetWhere">one budget for everyone in the room</small></h2>
   <label class="slider">Tax rate <output id="taxOut">7%</output><input id="tax" type="range" min="0" max="20" step="1"></label>
   <p class="line"><span>Taxes collected last year</span><b id="taxFund">$0</b></p>
   <label class="slider">Roads <output id="roadOut"></output><input id="road" type="range" min="0" max="100" step="1"></label>
   <label class="slider">Police <output id="policeOut"></output><input id="police" type="range" min="0" max="100" step="1"></label>
   <label class="slider">Fire <output id="fireOut"></output><input id="fire" type="range" min="0" max="100" step="1"></label>
   <p class="line"><span>Funds now</span><b id="budgetFunds">$0</b></p>
+  <label class="check" id="budgetAllRow" hidden><input id="budgetAll" type="checkbox"> Set the tax and funding of every district at once</label>
   <label class="check"><input id="autoBudget" type="checkbox"> Auto budget (fund everything fully while the money lasts)</label>
   <form method="dialog"><button class="primary" autofocus>Done</button></form>
 </dialog>
@@ -133,12 +134,13 @@
   <div class="row wrap">
     <button id="saveBtn">Save city to a file</button>
     <button id="loadBtn">Load a city file…</button>
-    <input id="fileInput" type="file" accept=".cty" hidden>
+    <input id="fileInput" type="file" accept=".cty,.mtw" hidden>
     <button id="restoreBtn" hidden>Bring back my city from before the room</button>
   </div>
   <h3>New city</h3>
   <div class="row wrap">
     <select id="level"><option value="0">Easy: $20,000</option><option value="1">Medium: $10,000</option><option value="2">Hard: $5,000</option></select>
+    <select id="size" title="How much land"><option value="1">One city: 120 × 100</option><option value="8">A world: 8 × 8 cities, 960 × 800</option></select>
     <button id="newBtn">Generate new land</button>
   </div>
   <h3>Cities</h3>
