@@ -16,6 +16,7 @@ export const WORLD_W = 120, WORLD_H = 100;
 export const MAX_GW = 8, MAX_GH = 8;
 export const WORLD_FILE_MAGIC = 0x3157544d; // "MTW1"
 export const CITY_FILE_BYTES = 27120, CITY_FILE_BYTES_MOP = 51120;
+export const MACBINARY_BYTES = 128; // the header a city file from a Macintosh may carry
 
 // Indexes into the state words (glue.cpp, mp_state).
 export const S = {
@@ -177,6 +178,7 @@ export class Sim {
           if (typeof cmd[2] !== "string" || cmd[2].length > 70000) return false;
           let bytes;
           try { bytes = base64ToBytes(cmd[2]); } catch { return false; }
+          if (bytes.length === CITY_FILE_BYTES + MACBINARY_BYTES) bytes = bytes.subarray(MACBINARY_BYTES); // off an old Mac disk
           if (bytes.length !== CITY_FILE_BYTES && bytes.length !== CITY_FILE_BYTES_MOP) return false;
           m.HEAPU8.set(bytes, this._fileBuf);
           const ok = m._mp_put(int(cmd[1], 0, 63), bytes.length, int(cmd[3], 1, 0x7fffffff));
@@ -188,6 +190,7 @@ export class Sim {
           if (typeof cmd[1] !== "string" || cmd[1].length > 70000) return false;
           let bytes;
           try { bytes = base64ToBytes(cmd[1]); } catch { return false; }
+          if (bytes.length === CITY_FILE_BYTES + MACBINARY_BYTES) bytes = bytes.subarray(MACBINARY_BYTES); // off an old Mac disk
           if (bytes.length !== CITY_FILE_BYTES && bytes.length !== CITY_FILE_BYTES_MOP) return false;
           if (bytes.length > this._fileBufSize) return false;
           m.HEAPU8.set(bytes, this._fileBuf);

@@ -3,7 +3,7 @@
 // Micropolis Together, a modified version of Micropolis. GPL-3.0-or-later
 // with the additional terms of MicropolisGPLLicenseNotice.md.
 
-import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, base64ToBytes } from "./sim.js";
+import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, MACBINARY_BYTES, base64ToBytes } from "./sim.js";
 import { Session } from "./session.js";
 import { joinRoom, CODE_RE } from "./net.js";
 import { MESSAGES, ZONE_KINDS, ZONE_LEVELS } from "./strings.js";
@@ -735,10 +735,22 @@ for (const r of document.querySelectorAll('input[name="span"]')) r.addEventListe
 const shared = () => !!room && session.playerIds.length > 1;
 const sure = (what) => !shared() || confirm(what + " replaces the city for everyone in the room. Go on?");
 const pretty = (f) => f.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
+// In a world, a city (a file or one of the list) goes into the district in
+// view and the rest of the world stays, unless the box is unticked.
+const intoDistrict = () => isWorld() && $("intoDistrict").checked;
+function putCity(bytes, name) {
+  const d = sim.focus;
+  if (shared() && !confirm(name + " replaces district " + distName(d) + " for everyone in the room. Go on?")) return false;
+  session.submit(["put", d, bytesToBase64(bytes), randomSeed()]);
+  banner(name + " is now district " + distName(d), 5000);
+  return true;
+}
 async function loadShipped(file, scenario, name) {
-  if (!sure(name)) return;
+  const into = !scenario && intoDistrict();
+  if (!into && !sure(name)) return;
   try {
     const bytes = new Uint8Array(await (await fetch("cities/" + file + ".cty")).arrayBuffer());
+    if (into) { if (putCity(bytes, name)) $("cityDlg").close(); return; }
     session.submit(["load", bytesToBase64(bytes), randomSeed(), scenario, name]);
     $("cityDlg").close();
     if (scenario) banner("Scenario: " + name, 6000);
@@ -759,6 +771,8 @@ SCENARIOS.forEach(([f, title], i) => {
 $("cityBtn").addEventListener("click", () => {
   $("cityShared").hidden = !shared();
   $("restoreBtn").hidden = !hasStash;
+  $("intoRow").hidden = !isWorld();
+  $("intoText").textContent = "Put a city (a .cty file, or one from the list below) into district " + distName(sim.focus) + " only; the rest of the world stays";
   $("cityDlg").showModal();
 });
 $("newBtn").addEventListener("click", () => {
@@ -784,7 +798,8 @@ $("fileInput").addEventListener("change", async () => {
   if (f.size > 64 + 64 * (CITY_FILE_BYTES + 1)) { alert("That is not a city or world file of this game."); return; }
   const bytes = new Uint8Array(await f.arrayBuffer());
   const world = Sim.worldCommands(bytes, randomSeed);
-  if (!world && f.size !== CITY_FILE_BYTES && f.size !== CITY_FILE_BYTES_MOP) { alert("That is not a Micropolis city file (.cty of 27,120 bytes) or a world file (.mtw)."); return; }
+  if (!world && f.size !== CITY_FILE_BYTES && f.size !== CITY_FILE_BYTES + MACBINARY_BYTES && f.size !== CITY_FILE_BYTES_MOP) { alert("That is not a Micropolis city file (.cty of 27,120 bytes) or a world file (.mtw)."); return; }
+  if (!world && intoDistrict()) { if (putCity(bytes, name)) $("cityDlg").close(); return; }
   if (!sure(name)) return;
   if (world) for (const c of world) session.submit(c);
   else session.submit(["load", bytesToBase64(bytes), randomSeed(), 0, name]);
