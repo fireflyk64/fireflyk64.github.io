@@ -32,7 +32,7 @@ export const RISE = 3;   // screen pixels of height (at zoom 1) for each pixel o
  * @param {Int32Array} C the picture's colours, side * side, row by row, as 0xRRGGBB
  * @returns {Uint8Array} for each pixel 0, or the height of the roof it is part of
  */
-export function heights(C, side, maxZ = MAX_Z) {
+export function heights(C, side, maxZ = MAX_Z, opt = {}) {
   const H = new Uint8Array(side * side), seen = new Uint8Array(side * side);
   const minArea = side <= 16 ? 8 : 20;
   const found = [];
@@ -100,7 +100,7 @@ export function heights(C, side, maxZ = MAX_Z) {
     for (let k = 2; k <= MAX_Z; k++) { const c = count[k - 1] + count[k] + count[k + 1]; if (c > best) { best = c; z = k; } }
     if (best < runs.length * 0.3) z = runs[runs.length >> 2];
     z = Math.min(z, maxZ, Math.round(4 * Math.sqrt(n)) + 2); // no needles: a small roof is not on a tall tower
-    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1, n });
+    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1, n, colour });
   }
   // One roof is often drawn in several patches (a lighter half, a darker stair head), each measured
   // a little differently. Patches that touch and are within a few pixels of each other in height
@@ -119,7 +119,46 @@ export function heights(C, side, maxZ = MAX_Z) {
   const zs = found.map((f, k) => biggest.get(top(k)).z);
   found.forEach((f, k) => { f.z = zs[k]; });
   found.sort((a, b) => a.z - b.z); // where patches overlap, the taller one has it
-  for (const f of found) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (f.mask[i]) H[i] = f.z; }
+  // What the buildings are (the user went through them one by one, 2026-12-11): plain rectangular
+  // blocks, or round towers. So a roof that mostly fills its rectangle is that rectangle, the missing
+  // bits in the roof's colour; a roof that is a disc stays a disc; thin L, U and ring shapes stay as
+  // drawn. Then what was said of particular buildings (opt).
+  const paint = new Int32Array(side * side).fill(-1), rise = new Int8Array(side * side);
+  for (const f of found) {
+    const w = f.x1 - f.x0 + 1, d = f.y1 - f.y0 + 1;
+    let n = 0;
+    for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (f.mask[y * side + x]) n++;
+    const fill = n / (w * d), corners = f.mask[f.y0 * side + f.x0] + f.mask[f.y0 * side + f.x1] + f.mask[f.y1 * side + f.x0] + f.mask[f.y1 * side + f.x1];
+    f.round = Math.abs(w - d) <= 3 && w >= 8 && fill > 0.66 && fill < 0.88 && corners === 0;
+    f.area = w * d;
+    if (!f.round && fill >= 0.55) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (!f.mask[i]) f.mask[i] = 2; }
+  }
+  let list = found.filter((f) => f.z >= (opt.minZ || 0));
+  const tallest = list.reduce((m, f) => Math.max(m, f.z), 0);
+  for (const f of list) {
+    f.tall = f.z >= tallest * 0.6;
+    if (opt.equalTall && f.tall) f.z = f.z === tallest && opt.equalTall > 1 ? tallest : Math.round(tallest * (opt.equalTall > 1 ? 0.9 : 1));
+    if (opt.others && !f.tall) f.z = Math.min(f.z, opt.others);
+    if (opt.maxZ) f.z = Math.min(f.z, opt.maxZ);
+  }
+  list.sort((a, b) => a.z - b.z);
+  for (const f of list) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) {
+    const i = y * side + x;
+    if (!f.mask[i]) continue;
+    H[i] = f.z; paint[i] = f.mask[i] === 2 ? f.colour : -1;
+    // roofs that are not flat: how far this pixel's column stands above (or stops below) the walls
+    const edge = Math.min(x - f.x0, f.x1 - x, y - f.y0, f.y1 - y);
+    let r = 0;
+    if (opt.pyramids && !f.tall) r = Math.min(edge, 4);                       // a pyramid on each low block
+    if (opt.cone && f.round) r = Math.max(0, Math.round((f.x1 - f.x0) / 2 - Math.hypot(x - (f.x0 + f.x1) / 2, y - (f.y0 + f.y1) / 2)));
+    if (opt.gable && f.area === Math.max(...list.map((g) => g.area))) r = Math.min(x - f.x0, f.x1 - x, 4); // a ridge down the middle
+    if (opt.taper && f.z === tallest) { // each few floors set in from the south and the west
+      const inset = Math.min(x - f.x0, f.y1 - y), steps = 5, per = Math.max(1, Math.floor(Math.min(f.x1 - f.x0, f.y1 - f.y0) / (2 * steps)));
+      r = -Math.round(f.z * 0.6 * Math.max(0, steps - Math.floor(inset / per)) / steps);
+    }
+    rise[i] = r;
+  }
+  H.paint = paint; H.rise = rise;
   return H;
 }
 
@@ -138,10 +177,10 @@ export function heights(C, side, maxZ = MAX_Z) {
 export function sprite(art, H, side, K, enhanced = true) {
   let zmax = 0;
   for (let i = 0; i < H.length; i++) if (H[i] > zmax) zmax = H[i];
-  const top = zmax * RISE * K, W = 2 * side * K, Hpx = top + side * K + K;
+  const top = (zmax * RISE + 8) * K, W = 2 * side * K, Hpx = top + side * K + K;
   const data = new Uint8ClampedArray(W * Hpx * 4);
-  const C = new Int32Array(side * side);
-  for (let i = 0; i < side * side; i++) C[i] = rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
+  const C = new Int32Array(side * side), paint = H.paint, rise = H.rise;
+  for (let i = 0; i < side * side; i++) C[i] = paint && paint[i] >= 0 ? paint[i] : rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
   // the ground: the flat picture with the building taken off it
   const covered = new Uint8Array(side * side);
   let dirt = 0, grass = 0;
@@ -200,7 +239,7 @@ export function sprite(art, H, side, K, enhanced = true) {
     const y = x + d, g = y * side + x, z = G[g];
     if (!z) continue;
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
-    const X = sx(x, y), Y0 = sy(x, y), rows = z * RISE * K;
+    const X = sx(x, y), Y0 = sy(x, y), lift = rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
     if ((southOpen || westOpen) && enhanced) {
       // Read this column of wall as the artist meant it, then draw it at its real height.
       //  - its main colour is the wall;
@@ -254,7 +293,8 @@ export function sprite(art, H, side, K, enhanced = true) {
         put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     }
-    put(X, Y0 - rows, 2 * K, K + 1, C[from[g]], 1, 1);
+    if (slope) put(X, Y0 - rows - slope + K, 2 * K, slope, C[from[g]], 0.72, 0.86); // the slope of a pitched roof
+    put(X, Y0 - rows - slope, 2 * K, K + 1, C[from[g]], 1, 1);
   }
   return { data, width: W, height: Hpx, top };
 }

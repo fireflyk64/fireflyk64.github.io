@@ -277,6 +277,23 @@ const sheet = (() => { // the tile sheet's colours, to read the buildings' shape
   g.drawImage(tilesImg, 0, 0);
   return g.getImageData(0, 0, c.width, c.height).data;
 })();
+// What the user said of particular buildings, looking at them one by one (2026-12-11), as far as
+// the reading of the pictures can be steered: see heights() in upright.js for what each word does.
+const BUILDING_NOTES = {
+  490: { minZ: 4 },                         // the connector is grass at ground level, not a building
+  499: { maxZ: 8, others: 5 },              // a 3 storey upside-down U with a simple block coming up in it
+  508: { minZ: 8 },                         // the grey is roads at street level, not roofs
+  526: { maxZ: 4 },                         // a shopping mall: two storeys only
+  535: { maxZ: 8, others: 5, cone: true },  // a 3 storey L with a round tower under a cone roof
+  544: { equalTall: 1, others: 5 },         // two towers of equal height on a low 3 storey base
+  553: { others: 4, pyramids: true },       // a big 2 storey base with pyramid roofs, a tall tower in the middle
+  562: { equalTall: 1, others: 6 },         // mostly a plain rectangle; a right section of 3 or 4 storeys
+  571: { maxZ: 3 },                         // a very low convenience store
+  580: { maxZ: 5, gable: true },            // a bank: 2 or 3 storeys under an angled roof
+  589: { equalTall: 2, others: 4 },         // a C, its left part a storey taller than the rest
+  598: { taper: true },                     // each floor set in from the one below: a stepped pyramid
+  634: { gable: true },                     // a warehouse with a symmetric roof
+};
 const shapes = new Map(); // centre tile -> heights of its roofs (at most one per kind of building: under 200)
 function shapeOf(t, n) {
   let H = shapes.get(t);
@@ -289,7 +306,7 @@ function shapeOf(t, n) {
       C[(r * TILE + y) * side + c * TILE + x] = (sheet[o] << 16) | (sheet[o + 1] << 8) | sheet[o + 2];
     }
   }
-  H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined); // the big flat places are mostly paving
+  H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined, BUILDING_NOTES[t]); // the big flat places are mostly paving
   shapes.set(t, H);
   return H;
 }
