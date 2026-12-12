@@ -296,12 +296,17 @@ const BUILDING_NOTES = {
   634: { gable: true },                     // a warehouse with a symmetric roof
 };
 const shapes = new Map(); // centre tile -> heights of its roofs (at most one per kind of building: under 200)
-// Machinery that moves (a model's shapes with bob): four pictures of it, shown in turn.
-const MOVING = new Set(Object.keys(MODELS).filter((t) => MODELS[t].some((s) => s.bob)).map(Number));
-const strokeNow = () => Math.floor(performance.now() / 300) & 3;
-function shapeOf(t, n, phase = 0) {
-  let H = shapes.get(t + phase * 4096);
+// Machinery that moves follows the engine's own animation of its tile: 625's pump tile (its top left one) runs
+// through 852 to 859 while the zone has power, and its pistons go in and out with it. Lights blink by the clock.
+const PUMP_FIRST = 852, PUMP_LAST = 859;
+const BLINKING = new Set(Object.keys(MODELS).filter((t) => MODELS[t].some((s) => s.blink)).map(Number));
+const MODEL_OF = { 800: 784 }; // a stadium with a game on is the stadium
+const blinkNow = () => (Math.floor(performance.now() / 600) & 1) === 1;
+function shapeOf(t, n, frame = -1, blink = false) {
+  const key = t + (frame + 1) * 4096 + (blink ? 65536 : 0);
+  let H = shapes.get(key);
   if (H) return H;
+  if (shapes.size >= 600) shapes.clear(); // kinds of building, times the frames of the few that move
   const side = n * TILE, C = new Int32Array(side * side), first = n === 1 ? t : t - n - 1;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
     const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE;
@@ -310,9 +315,10 @@ function shapeOf(t, n, phase = 0) {
       C[(r * TILE + y) * side + c * TILE + x] = (sheet[o] << 16) | (sheet[o + 1] << 8) | sheet[o + 2];
     }
   }
-  if (MODELS[t]) { H = modelHeights(MODELS[t], side, undefined, phase); shapes.set(t + phase * 4096, H); return H; } // modelled by hand: see models.js
+  const model = MODELS[MODEL_OF[t] || t];
+  if (model) { H = modelHeights(model, side, undefined, { frame, blink, C }); shapes.set(key, H); return H; } // modelled by hand: see models.js
   H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined, BUILDING_NOTES[t]); // the big flat places are mostly paving
-  shapes.set(t, H);
+  shapes.set(key, H);
   return H;
 }
 // The walls: enhanced (storeys redrawn at their real size) or exactly the picture's pixels, stretched. Key X.
@@ -325,13 +331,14 @@ const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
 const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
 
 function boxSprite(p, t, cx, cy, n) {
-  const phase = MOVING.has(t) ? strokeNow() : 0;
-  let key = (exactArt ? "x" : "") + phase + ":";
+  const blink = BLINKING.has(t) && blinkNow(), pump = t === 625 ? p.drawn[cx * WORLD_H + cy] : 0;
+  const frame = pump >= PUMP_FIRST && pump <= PUMP_LAST ? pump - PUMP_FIRST : -1;
+  let key = (exactArt ? "x" : "") + (blink ? "b" : "");
   for (let x = cx; x < cx + n; x++) for (let y = cy; y < cy + n; y++) key += p.drawn[x * WORLD_H + y] + ",";
   let sp = boxSprites.get(key);
   if (sp !== undefined) return sp;
   if (boxSprites.size >= MAX_BOX_SPRITES) { for (const c of boxSprites.values()) if (c) c.canvas.width = c.canvas.height = 0; boxSprites.clear(); }
-  const side = n * TILE, H = shapeOf(t, n, phase);
+  const side = n * TILE, H = shapeOf(t, n, frame, blink);
   sp = null;
   if (H.some((z) => z > 0)) {
     const art = new Uint8ClampedArray(side * side * 4); // the footprint as it is drawn now, from the tile sheet

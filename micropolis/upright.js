@@ -25,6 +25,7 @@ const FLOOR = 4;         // enhanced walls: sprite rows to a floor (a window as 
 const BAND = 3;          // a run of this many wall pixels of another colour is a band, not windows
 const strip = new Int32Array(MAX_Z + 2);
 const tally = new Map();
+const lighter = (c) => (Math.min(255, ((c >> 16) & 255) + 44) << 16) | (Math.min(255, ((c >> 8) & 255) + 44) << 8) | Math.min(255, (c & 255) + 44);
 export const RISE = 3;   // screen pixels of height (at zoom 1) for each pixel of wall in the picture
 
 /**
@@ -169,18 +170,42 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  * @param {Array|{shapes: Array}} model one building's shapes (or the building as the modeller copies it out)
  * @returns {Uint8Array} as heights() gives, and with it by ground position G (wall heights),
  *   lift (the roof above the wall) and from (the roof's pixel in the picture)
- * @param {number} phase 0 to 3: where the shapes that move up and down (bob) are in their stroke
+ * @param {{frame?: number, blink?: boolean, C?: Int32Array}} opt frame 0 to 7: where the shapes that move (bob: a height
+ *   that shortens by up to that much; bobShift: frames out of step) are in their stroke, none: fully out. blink: whether
+ *   the lights (blink) are on. C: the picture's colours, for the colour of pitched roofs. A shape's color paints all of it.
  */
-const BOB = [0, 0.5, 1, 0.5]; // a moving shape's rise through its four phases
-export function modelHeights(model, side, maxZ = 60, phase = 0) {
+const STROKE = [1, 0.67, 0.33, 0, 0, 0.33, 0.67, 1]; // how far out a moving shape is, through the eight frames of its tile's animation
+/**
+ * The colour of a pitched roof: the commonest colour of the picture where the model says the roof is.
+ * (A pitched roof is one colour all over: read pixel by pixel, the walls drawn beside it creep up it.)
+ */
+function roofColour(s, C, side) {
+  const z = Math.round((+s.base || 0) + (+s.height || 0)), m = new Map();
+  const x0 = Math.floor(s.type === "cyl" ? s.cx - s.r : s.x0) + z, x1 = Math.ceil(s.type === "cyl" ? s.cx + s.r : s.x1) + z;
+  const y0 = Math.floor(s.type === "cyl" ? s.cy - s.r : s.y0) - z, y1 = Math.ceil(s.type === "cyl" ? s.cy + s.r : s.y1) - z;
+  let best = -1, n = 0;
+  for (let y = Math.max(0, y0); y < Math.min(side, y1); y++) for (let x = Math.max(0, x0); x < Math.min(side, x1); x++) {
+    const c = C[y * side + x];
+    if (isGround(c)) continue;
+    const k = (m.get(c) || 0) + 1;
+    m.set(c, k);
+    if (k > n) { n = k; best = c; }
+  }
+  return best;
+}
+export function modelHeights(model, side, maxZ = 60, opt = {}) {
+  const frame = opt.frame === undefined ? -1 : opt.frame, C = opt.C;
+  const tint = new Int32Array(side * side).fill(-1), paintAll = new Uint8Array(side * side);
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
   const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
   const shapes = (Array.isArray(model) ? model : model.shapes || []).slice(0, 64);
+  const colours = shapes.map((s) => s.color ? parseInt(String(s.color).replace("#", ""), 16) & 0xffffff : s.roof && s.roof !== "flat" && C ? roofColour(s, C, side) : -1);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = x + 0.5, v = y + 0.5;
-    let wall = 0, up = 0, start = 0, under = 0;
+    let wall = 0, up = 0, start = 0, under = 0, won = -1;
     for (let k = 0; k < shapes.length; k++) {
       const s = shapes[k];
+      if (s.blink && !opt.blink) continue; // a light that is off just now
       let e; // 0 at the shape's edge .. 1 at its middle (ridge), or -1 outside it
       if (s.type === "cyl") {
         const q = Math.hypot(u - s.cx, v - s.cy) / Math.max(0.5, s.r);
@@ -193,8 +218,8 @@ export function modelHeights(model, side, maxZ = 60, phase = 0) {
         else if (s.roof === "gable-ns") e = ex / (w / 2);
         else { e = Math.min(1, Math.min(ex, ey) / (Math.min(w, d) / 2)); if (s.roof === "dome") e = Math.sqrt(1 - (1 - e) * (1 - e)); }
       }
-      const top = Math.max(0, (+s.base || 0) + (+s.height || 0) + (s.bob ? Math.round(s.bob * BOB[(phase + k) & 3]) : 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
-      if (top + r > wall + up) { under = Math.max(under, wall + up); wall = top; up = r; start = Math.max(0, +s.base || 0); }
+      const top = Math.max(0, (+s.base || 0) + (+s.height || 0) + (s.bob ? Math.round(s.bob * (frame < 0 ? 1 : STROKE[(frame + (s.bobShift || 0)) & 7])) - s.bob : 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
+      if (top + r > wall + up) { under = Math.max(under, wall + up); wall = top; up = r; start = Math.max(0, +s.base || 0); won = k; }
       else under = Math.max(under, top + r);
     }
     // a shape that starts above whatever is under it stands in the air there (a deck on posts)
@@ -204,9 +229,11 @@ export function modelHeights(model, side, maxZ = 60, phase = 0) {
     if (!wall) { wall = 1; up = Math.max(0, up - 1); }
     const g = y * side + x, px = Math.min(side - 1, x + wall), py = Math.max(0, y - wall);
     G[g] = wall; lift[g] = up; from[g] = py * side + px;
+    const ws = shapes[won];
+    if (ws.color) { tint[g] = colours[won]; paintAll[g] = 1; } else if (ws.roof && ws.roof !== "flat" && C) tint[g] = colours[won];
     if (wall > H[from[g]]) H[from[g]] = wall;
   }
-  H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low;
+  H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low; H.tint = tint; H.paintAll = paintAll;
   return H;
 }
 
@@ -294,7 +321,9 @@ export function sprite(art, H, side, K, enhanced = true) {
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
     const X = sx(x, y), Y0 = sy(x, y), lift = H.lift ? H.lift[g] : rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
     const airTo = H.base ? H.base[g] * RISE * K : 0, airFrom = H.base ? H.low[g] * RISE * K : 0; // rows of open air under a deck
-    if ((southOpen || westOpen) && enhanced) {
+    if ((southOpen || westOpen) && H.paintAll && H.paintAll[g]) { // a shape given a colour of its own
+      for (let r = 0; r < rows; r++) if (!(r >= airFrom && r < airTo)) put(X, Y0 + K - r, 2 * K, 1, H.tint[g], 0.8, 0.8);
+    } else if ((southOpen || westOpen) && enhanced) {
       // Read this column of wall as the artist meant it, then draw it at its real height.
       //  - its main colour is the wall;
       //  - a long run of another colour is a band (a painted base, a dark storey): kept where it is;
@@ -349,8 +378,10 @@ export function sprite(art, H, side, K, enhanced = true) {
         put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     }
-    if (slope) put(X, Y0 - rows - slope + K, 2 * K, slope, C[from[g]], 0.72, 0.86); // the slope of a pitched roof
-    put(X, Y0 - rows - slope, 2 * K, K + 1, C[from[g]], 1, 1);
+    const solid = H.tint && H.tint[g] >= 0, roofC = solid ? H.tint[g] : C[from[g]];
+    if (slope && solid) put(X, Y0 - rows - slope + K, 2 * K, slope, lighter(roofC), 0.85, 1); // one colour all over, the side seen a little lighter
+    else if (slope) put(X, Y0 - rows - slope + K, 2 * K, slope, roofC, 0.72, 0.86); // the slope of a pitched roof
+    put(X, Y0 - rows - slope, 2 * K, K + 1, roofC, 1, 1);
   }
   return { data, width: W, height: Hpx, top };
 }
