@@ -423,7 +423,7 @@ function stand(depth, kind, a, b, c, d, e) {
   standingCount++;
 }
 const MAX_STANDING = 20000; // things drawn standing in one frame
-const POLE_HEIGHT = 9, CONDBIT = 0x4000;
+const POLE_HEIGHT = 9, CONDBIT = 0x4000, BRIDGE_HEIGHT = 4, SPRITE_SHIP = 4;
 const carList = [];
 
 function drawBuildings(districts, s, ox, oy, now) {
@@ -439,6 +439,11 @@ function drawBuildings(districts, s, ox, oy, now) {
     for (let x = 0, i = 0; x < WORLD_W; x++) for (let y = 0; y < WORLD_H; y++, i++) {
       const v = map[i], t = v & LOMASK;
       if (standingCount >= MAX_STANDING) break;
+      if (t === 64 || t === 65 || (t >= 828 && t <= 831)) { // a road bridge: its deck is raised over the water
+        const mx = (bx + x) * TILE, my = (by + y) * TILE;
+        if (onScreen(mx + 8, my + 8, TILE * cam.zoom)) stand(my - mx, 3, p.canvas, x * TILE, y * TILE, mx, my);
+        continue;
+      }
       if (isPowerLine(t)) {
         const mx = (bx + x) * TILE + 8, my = (by + y) * TILE + 8;
         if (onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 1, bx + x, by + y);
@@ -462,8 +467,17 @@ function drawBuildings(districts, s, ox, oy, now) {
     const cars = carsOf(tr, carList);
     for (let c = 0; c < cars.length; c++) {
       const [mx, my, hx, hy] = cars[c];
+      const under = sim.tile(Math.floor(mx / TILE), Math.floor(my / TILE)) & LOMASK;
+      if (under === 224 || under === 225) continue; // rails under water run in a tunnel: the train is out of sight
       if (standingCount < MAX_STANDING && onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 2, mx, my, hx, hy, c === 0 ? tr.colour + "!" : tr.colour);
     }
+  }
+  const ships = sim.sprites();
+  for (let k = 0; k < ships.n; k++) {
+    const o = k * 8;
+    if (ships.w[o] !== SPRITE_SHIP) continue;
+    const mx = ships.w[o + 2] + ships.w[o + 4] + 24, my = ships.w[o + 3] + ships.w[o + 5] + 24;
+    if (standingCount < MAX_STANDING && onScreen(mx, my, 48 * cam.zoom)) stand(my - mx, 4, mx, my, ships.w[o + 1]);
   }
   const list = standing.slice(0, standingCount).sort((a, b) => a[0] - b[0]); // far to near
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -497,6 +511,30 @@ function drawBuildings(districts, s, ox, oy, now) {
       const arm = along === 2 ? [3, 0] : [0, 3], a = P(mx - arm[0], my - arm[1], POLE_HEIGHT - 1), b = P(mx + arm[0], my + arm[1], POLE_HEIGHT - 1);
       ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
       ctx.stroke();
+    } else if (it[1] === 3) { // a bridge tile: water where it was drawn flat, then its deck up on a girder
+      const canvas = it[2], px = it[3], py = it[4], mx = it[5], my = it[6], h = BRIDGE_HEIGHT;
+      const a = [mx, my], b = [mx + TILE, my], c = [mx + TILE, my + TILE], d = [mx, my + TILE];
+      quad(P(a[0], a[1], 0), P(b[0], b[1], 0), P(c[0], c[1], 0), P(d[0], d[1], 0), "#5a5ad2");
+      ctx.strokeStyle = "#3d3f45"; ctx.lineWidth = Math.max(1, 1.6 * s); // a pier
+      ctx.beginPath(); const f0 = P(mx + 8, my + 8, 0), f1 = P(mx + 8, my + 8, h - 1); ctx.moveTo(f0[0], f0[1]); ctx.lineTo(f1[0], f1[1]); ctx.stroke();
+      ctx.setTransform(s, -s / 2, s, s / 2, ox, oy - h * s);
+      ctx.drawImage(canvas, px, py, TILE, TILE, mx, my, TILE, TILE);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      quad(P(a[0], a[1], h), P(d[0], d[1], h), P(d[0], d[1], h - 1.6), P(a[0], a[1], h - 1.6), "#4b4e55"); // the girder: west, south
+      quad(P(d[0], d[1], h), P(c[0], c[1], h), P(c[0], c[1], h - 1.6), P(d[0], d[1], h - 1.6), "#686c74");
+    } else if (it[1] === 4) { // a ship: hull, deckhouse and funnel, turned the way the game's picture points
+      const mx = it[2], my = it[3], ang = ((it[4] - 1) & 7) * Math.PI / 4, ca = Math.cos(ang), sa = Math.sin(ang);
+      const at = (fwd, right) => [mx + sa * fwd + ca * right, my - ca * fwd + sa * right]; // frame 1 points north
+      const prism = (pts, h0, h1, side, top) => {
+        const edges = pts.map((p, i) => [p, pts[(i + 1) % pts.length]]).sort((e, f) => (e[0][1] + e[1][1] - e[0][0] - e[1][0]) - (f[0][1] + f[1][1] - f[0][0] - f[1][0]));
+        for (const [p, q] of edges) quad(P(p[0], p[1], h0), P(q[0], q[1], h0), P(q[0], q[1], h1), P(p[0], p[1], h1), side);
+        ctx.fillStyle = top; ctx.beginPath();
+        pts.forEach((p, i) => { const r = P(p[0], p[1], h1); if (i) ctx.lineTo(r[0], r[1]); else ctx.moveTo(r[0], r[1]); });
+        ctx.closePath(); ctx.fill();
+      };
+      prism([at(20, 0), at(12, 5), at(-16, 5), at(-19, 3), at(-19, -3), at(-16, -5), at(12, -5)], 0, 4, "#2b3a55", "#c9ced6");
+      prism([at(-2, 3.5), at(-13, 3.5), at(-13, -3.5), at(-2, -3.5)], 4, 9, "#e9ecef", "#ffffff");
+      prism([at(-6, 1.5), at(-9, 1.5), at(-9, -1.5), at(-6, -1.5)], 9, 13, "#c0392b", "#7d2219");
     } else { // a train car: a long low box, the engine with a sloping nose
       const mx = it[2], my = it[3], hx = it[4], hy = it[5], lead = it[6].endsWith("!"), colour = lead ? it[6].slice(0, -1) : it[6];
       const L = 6.2, W = 2.8, lx = hx ? L : W, ly = hy ? L : W, x0 = mx - lx, x1 = mx + lx, y0 = my - ly, y1 = my + ly;
@@ -592,7 +630,7 @@ function render(now) {
   const sp = sim.sprites();
   for (let k = 0; k < sp.n; k++) {
     const o = k * 8, img = spriteImage(sp.w[o], sp.w[o + 1]);
-    if (upright && sp.w[o] === 1) continue; // the game's one train: in this view the railways have trains of their own
+    if (upright && (sp.w[o] === 1 || sp.w[o] === SPRITE_SHIP)) continue; // in this view the railways have trains of their own, and ships are drawn standing
     if (img) ctx.drawImage(img, sp.w[o + 2] + sp.w[o + 4], sp.w[o + 3] + sp.w[o + 5]);
   }
   // other players' hands, then mine
