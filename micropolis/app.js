@@ -315,6 +315,7 @@ const shapes = new Map(); // centre tile -> heights of its roofs (at most one pe
 // through 852 to 859 while the zone has power, and its pistons go in and out with it. Lights blink by the clock.
 const PUMP_FIRST = 852, PUMP_LAST = 859;
 const BLINKING = new Set(Object.keys(MODELS).filter((t) => MODELS[t].some((s) => s.blink)).map(Number));
+const ROUND_TOWERS = new Set([391, 607]); // the round buildings whose windows light at night (the user, 2026-12-12: "only a few key cylinders"): the residential pair, the office tower
 const MODEL_OF = { 800: 784 }; // a stadium with a game on is the stadium
 const blinkNow = () => (Math.floor(performance.now() / 600) & 1) === 1;
 function shapeOf(t, n, frame = -1, blink = false) {
@@ -331,7 +332,7 @@ function shapeOf(t, n, frame = -1, blink = false) {
     }
   }
   const model = MODELS[MODEL_OF[t] || t];
-  if (model) { H = modelHeights(model, side, undefined, { frame, blink, C }); shapes.set(key, H); return H; } // modelled by hand: see models.js
+  if (model) { H = modelHeights(model, side, undefined, { frame, blink, C, roundWindows: ROUND_TOWERS.has(t) }); shapes.set(key, H); return H; } // modelled by hand: see models.js
   H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined, BUILDING_NOTES[t]); // the big flat places are mostly paving
   shapes.set(key, H);
   return H;

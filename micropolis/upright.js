@@ -173,6 +173,7 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  * @param {{frame?: number, blink?: boolean, C?: Int32Array}} opt frame 0 to 7: where the shapes that move (bob: a height
  *   that shortens by up to that much; bobShift: frames out of step) are in their stroke, none: fully out. blink: whether
  *   the lights (blink) are on. C: the picture's colours, for the colour of pitched roofs. A shape's color paints all of it.
+ *   roundWindows: this building's cylinders are towers people live or work in, with windows to light at night.
  */
 const STROKE = [1, 0.67, 0.33, 0, 0, 0.33, 0.67, 1]; // how far out a moving shape is, through the eight frames of its tile's animation
 /**
@@ -195,7 +196,7 @@ function roofColour(s, C, side) {
 }
 export function modelHeights(model, side, maxZ = 60, opt = {}) {
   const frame = opt.frame === undefined ? -1 : opt.frame, C = opt.C;
-  const tint = new Int32Array(side * side).fill(-1), paintAll = new Uint8Array(side * side);
+  const tint = new Int32Array(side * side).fill(-1), paintAll = new Uint8Array(side * side), dark = new Uint8Array(side * side);
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
   const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
   const shapes = (Array.isArray(model) ? model : model.shapes || []).slice(0, 64);
@@ -230,10 +231,11 @@ export function modelHeights(model, side, maxZ = 60, opt = {}) {
     const g = y * side + x, px = Math.min(side - 1, x + wall), py = Math.max(0, y - wall);
     G[g] = wall; lift[g] = up; from[g] = py * side + px;
     const ws = shapes[won];
+    if (ws.type === "cyl" && !opt.roundWindows) dark[g] = 1; // tanks, chimneys, cooling towers: nobody's windows
     if (ws.color) { tint[g] = colours[won]; paintAll[g] = 1; } else if (ws.roof && ws.roof !== "flat" && C) tint[g] = colours[won];
     if (wall > H[from[g]]) H[from[g]] = wall;
   }
-  H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low; H.tint = tint; H.paintAll = paintAll;
+  H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low; H.tint = tint; H.paintAll = paintAll; H.dark = dark;
   return H;
 }
 
@@ -372,7 +374,7 @@ export function sprite(art, H, side, K, enhanced = true) {
         let c = base;
         if (strip[w] >= 0) c = strip[w];
         else if (glass >= 0 && (f === 1 || f === 2) && r < rows - 1) c = glass;
-        GL = c === glass && strip[w] < 0 ? 1 + ((((X * 73856093) ^ (Math.floor(r / FLOOR) * 19349663)) >>> 0) % 255) : 0;
+        GL = c === glass && strip[w] < 0 && !(H.dark && H.dark[g]) ? 1 + ((((X * 73856093) ^ (Math.floor(r / FLOOR) * 19349663)) >>> 0) % 255) : 0;
         put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     } else if (southOpen || westOpen) {
