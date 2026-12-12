@@ -20,6 +20,7 @@ const DIRT = rgb(0xcc, 0x7f, 0x66), GRASS = rgb(0x00, 0xe6, 0x00), SHADOW = rgb(
 const isGround = (c) => c === DIRT || c === GRASS || c === SHADOW;
 const ROOF = new Set([rgb(0x7f, 0x7f, 0x7f), rgb(0x3f, 0x3f, 0x3f), rgb(0xbf, 0xbf, 0xbf), rgb(0xff, 0xff, 0xff)]);
 const MAX_Z = 30;        // no building's wall is drawn longer than this, in picture pixels
+const SAME_ROOF = 4;     // patches of roof that touch and differ by no more than this in height are one roof
 const FLOOR = 4;         // enhanced walls: sprite rows to a floor (a window as tall as one picture pixel, and as much wall)
 const BAND = 3;          // a run of this many wall pixels of another colour is a band, not windows
 const strip = new Int32Array(MAX_Z + 2);
@@ -75,7 +76,7 @@ export function heights(C, side, maxZ = MAX_Z) {
         const qx = x - t, qy = y + t;
         if (qx < 0 || qy >= side) { landed = true; break; } // the edge of the lot is the ground
         const q = qy * side + qx;
-        if (isGround(C[q])) { landed = true; break; }
+        if (isGround(C[q]) || qx === 0 || qy === side - 1) { landed = true; break; } // the lot's outline is ground too
         if (mask[q]) break;
       }
       edges++;
@@ -92,8 +93,24 @@ export function heights(C, side, maxZ = MAX_Z) {
     for (let k = 2; k <= MAX_Z; k++) { const c = count[k - 1] + count[k] + count[k + 1]; if (c > best) { best = c; z = k; } }
     if (best < runs.length * 0.3) z = runs[runs.length >> 2];
     z = Math.min(z, maxZ, Math.round(4 * Math.sqrt(n)) + 2); // no needles: a small roof is not on a tall tower
-    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1 });
+    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1, n });
   }
+  // One roof is often drawn in several patches (a lighter half, a darker stair head), each measured
+  // a little differently. Patches that touch and are within a few pixels of each other in height
+  // are one roof: they all take the height of the largest of them, or the roof comes out in steps.
+  const lab = new Int16Array(side * side), group = found.map((_, k) => k);
+  const top = (k) => { while (group[k] !== k) k = group[k] = group[group[k]]; return k; };
+  found.forEach((f, k) => { for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (f.mask[i] && !lab[i]) lab[i] = k + 1; } });
+  const join = (a, b) => { if (a && b && a !== b && Math.abs(found[a - 1].z - found[b - 1].z) <= SAME_ROOF) group[top(a - 1)] = top(b - 1); };
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = y * side + x;
+    if (x < side - 1) join(lab[i], lab[i + 1]);
+    if (y < side - 1) join(lab[i], lab[i + side]);
+  }
+  const biggest = new Map();
+  found.forEach((f, k) => { const g = top(k), b = biggest.get(g); if (!b || f.n > b.n) biggest.set(g, f); });
+  const zs = found.map((f, k) => biggest.get(top(k)).z);
+  found.forEach((f, k) => { f.z = zs[k]; });
   found.sort((a, b) => a.z - b.z); // where patches overlap, the taller one has it
   for (const f of found) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (f.mask[i]) H[i] = f.z; }
   return H;
@@ -129,6 +146,8 @@ export function sprite(art, H, side, K, enhanced = true) {
     for (let t = 1; t <= z; t++) { const qx = x - t, qy = y + t; if (qx < 0 || qy >= side) break; covered[qy * side + qx] = 1; }
   }
   const bare = grass > dirt ? GRASS : DIRT;
+  // a pixel of the picture that can be wall: not ground, not roof, not the line drawn round the lot
+  const wallAt = (qx, qy) => qx > 0 && qx < side - 1 && qy > 0 && qy < side - 1 && H[qy * side + qx] === 0 && !isGround(C[qy * side + qx]);
   const put = (X, Y, w, h, c, shadeLeft, shadeRight) => {
     for (let yy = Math.max(0, Y); yy < Math.min(Hpx, Y + h); yy++) for (let xx = Math.max(0, X); xx < Math.min(W, X + w); xx++) {
       const o = (yy * W + xx) * 4, s = xx - X < w / 2 ? shadeLeft : shadeRight;
@@ -149,6 +168,27 @@ export function sprite(art, H, side, K, enhanced = true) {
     const t = Math.min(z, x, side - 1 - y), g = (y + t) * side + (x - t);
     if (z > G[g]) { G[g] = z; from[g] = i; }
   }
+  // A wall the picture does not show (it is behind another wing of the building there) is given
+  // the colours of the walls it does show for roofs of the same height.
+  const usual = new Map(); // height -> Map(colour -> count)
+  for (let g = 0; g < side * side; g++) {
+    const z = G[g];
+    if (!z) continue;
+    const x = g % side, y = (g / side) | 0;
+    if (!(y === side - 1 || G[g + side] < z || x === 0 || G[g - 1] < z)) continue;
+    let m = usual.get(z);
+    if (!m) usual.set(z, m = new Map());
+    for (let w = 1; w <= z; w++) {
+      const qx = x + w - 1, qy = y - w + 1;
+      if (wallAt(qx, qy)) { const c = C[qy * side + qx]; m.set(c, (m.get(c) || 0) + 1); }
+    }
+  }
+  const usualWall = new Map(); // height -> [wall colour, window colour or -1]
+  for (const [z, m] of usual) {
+    let b = 0, a = 0, base = -1, glass = -1;
+    for (const [c, k] of m) { if (k > b) { a = b; glass = base; b = k; base = c; } else if (k > a) { a = k; glass = c; } }
+    if (base >= 0) usualWall.set(z, [base, a >= b * 0.15 ? glass : -1]);
+  }
   for (let d = 1 - side; d <= side - 1; d++) for (let x = Math.max(0, -d); x <= Math.min(side - 1, side - 1 - d); x++) {
     const y = x + d, g = y * side + x, z = G[g];
     if (!z) continue;
@@ -166,7 +206,7 @@ export function sprite(art, H, side, K, enhanced = true) {
       for (let w = 1; w <= z; w++) {
         const qx = x + w - 1, qy = y - w + 1;
         let c = -1;
-        if (qx < side && qy >= 0 && H[qy * side + qx] === 0 && !isGround(C[qy * side + qx])) { c = C[qy * side + qx]; n++; tally.set(c, (tally.get(c) || 0) + 1); }
+        if (wallAt(qx, qy)) { c = C[qy * side + qx]; n++; tally.set(c, (tally.get(c) || 0) + 1); }
         strip[w] = c;
       }
       let glass = -1;
@@ -185,7 +225,11 @@ export function sprite(art, H, side, K, enhanced = true) {
         }
         b = 0;
         for (const [c, k] of tally) if (k > b) { b = k; glass = c; }
-      } else for (let w = 1; w <= z; w++) strip[w] = -1;
+      } else {
+        for (let w = 1; w <= z; w++) strip[w] = -1;
+        const u = usualWall.get(z);
+        if (u) { base = u[0]; glass = u[1]; shade = 1; }
+      }
       for (let r = 0; r < rows; r++) {
         const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1, f = r % FLOOR;
         let c = base;

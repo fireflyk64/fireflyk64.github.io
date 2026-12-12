@@ -297,8 +297,6 @@ function shapeOf(t, n) {
 let exactArt = false;
 try { exactArt = localStorage.getItem("mt-exact-art") === "1"; } catch { /* no storage */ }
 function setExactArt(on) { exactArt = !!on; try { localStorage.setItem("mt-exact-art", exactArt ? "1" : "0"); } catch { /* no storage */ } }
-const boxes = []; // reused each frame: [depth, sprite, side, map x, map y]
-let boxCount = 0;
 // A building is drawn once, as a small picture, and that picture is reused
 // for every building made of the same tiles (and every frame).
 const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
@@ -331,14 +329,121 @@ function boxSprite(p, t, cx, cy, n) {
   return sp;
 }
 
-function drawBuildings(districts, s, ox, oy) {
-  boxCount = 0;
+// ---- trains for show
+//
+// In the angled view the railways carry trains of several cars. They are this
+// page's decoration only: they follow whatever rails are on the map, are not
+// part of the city, and every player sees trains of their own.
+const MAX_TRAINS = 60, TRAINS_PER_DISTRICT = 12, RAILS_PER_TRAIN = 30, TRAIN_SPEED = 5 /* tiles a second */, CAR_GAP = 0.85, TRAIL = 12;
+const TRAIN_COLOURS = ["#e2483d", "#2f7fd6", "#f0a81c", "#2da66a", "#8a56c9"];
+const trains = []; // { home, path: [[tx, ty], ...] newest first, next: [tx, ty], p, cars, colour }
+const isRail = (t) => { t &= LOMASK; return (t >= 224 && t <= 238) || t === 221 || t === 222; };
+const isPowerLine = (t) => { t &= LOMASK; return (t >= 208 && t <= 222) || t === 77 || t === 78; };
+let trainTick = 0, trainsAt = 0;
+const STEPS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+function nextRail(tr) {
+  const [hx, hy] = tr.path[0], prev = tr.path[1];
+  const open = [];
+  for (const [dx, dy] of STEPS) {
+    const x = hx + dx, y = hy + dy;
+    if (prev && prev[0] === x && prev[1] === y) continue;
+    if (isRail(sim.tile(x, y))) open.push([x, y]);
+  }
+  if (open.length) {
+    // mostly straight on, so that trains run the length of a line
+    if (prev) { const sx = hx + hx - prev[0], sy = hy + hy - prev[1]; const ahead = open.find((o) => o[0] === sx && o[1] === sy); if (ahead && Math.random() < 0.8) return ahead; }
+    return open[Math.floor(Math.random() * open.length)];
+  }
+  return prev && isRail(sim.tile(prev[0], prev[1])) ? prev : null; // the end of the line: back the way it came
+}
+
+function runTrains(districts, now) {
+  const dt = Math.min(0.1, Math.max(0, (now - trainsAt) / 1000));
+  trainsAt = now;
+  if (++trainTick % 30 === 0) { // now and then: trains for the districts in view, none for the rest
+    for (let k = trains.length - 1; k >= 0; k--) {
+      const tr = trains[k];
+      if (!districts.includes(tr.home) || !isRail(sim.tile(tr.path[0][0], tr.path[0][1])) || !tr.next) trains.splice(k, 1);
+    }
+    for (const d of districts) {
+      if (trains.length >= MAX_TRAINS) break;
+      const map = sim.maps[d];
+      let rails = 0, pick = -1;
+      for (let i = 0; i < map.length; i++) if (isRail(map[i]) && Math.random() * ++rails < 1) pick = i; // one of them, each as likely
+      let have = 0;
+      for (const tr of trains) if (tr.home === d) have++;
+      if (pick < 0 || have >= Math.min(TRAINS_PER_DISTRICT, Math.ceil(rails / RAILS_PER_TRAIN))) continue;
+      const tx = (d % sim.gw) * WORLD_W + Math.floor(pick / WORLD_H), ty = Math.floor(d / sim.gw) * WORLD_H + pick % WORLD_H;
+      const tr = { home: d, path: [[tx, ty]], next: null, p: 0, cars: 3 + Math.floor(Math.random() * 4), colour: TRAIN_COLOURS[Math.floor(Math.random() * TRAIN_COLOURS.length)] };
+      tr.next = nextRail(tr);
+      if (tr.next) trains.push(tr);
+    }
+  }
+  if (sim.st[S.SPEED] === 0) return; // the city is paused: so are they
+  for (const tr of trains) {
+    if (!tr.next) continue;
+    tr.p += dt * TRAIN_SPEED;
+    while (tr.p >= 1 && tr.next) {
+      tr.p -= 1;
+      tr.path.unshift(tr.next);
+      if (tr.path.length > TRAIL) tr.path.length = TRAIL;
+      tr.next = nextRail(tr);
+    }
+  }
+}
+
+/** Where each car of a train is: [map x, map y, heading x, heading y] in pixels, the engine first. */
+function carsOf(tr, out) {
+  out.length = 0;
+  if (!tr.next) return out;
+  const pts = [[tr.path[0][0] + (tr.next[0] - tr.path[0][0]) * tr.p, tr.path[0][1] + (tr.next[1] - tr.path[0][1]) * tr.p], ...tr.path];
+  let seg = 0, along = 0; // distance already walked down segment seg
+  for (let c = 0; c < tr.cars; c++) {
+    let need = c === 0 ? 0 : CAR_GAP;
+    while (seg < pts.length - 1) {
+      const len = Math.abs(pts[seg + 1][0] - pts[seg][0]) + Math.abs(pts[seg + 1][1] - pts[seg][1]);
+      if (along + need <= len) break;
+      need -= len - along; along = 0; seg++;
+    }
+    if (seg >= pts.length - 1) break; // the rest of the train has not come out yet
+    along += need;
+    const a = pts[seg], b = pts[seg + 1], len = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]) || 1, f = along / len;
+    out.push([(a[0] + (b[0] - a[0]) * f + 0.5) * TILE, (a[1] + (b[1] - a[1]) * f + 0.5) * TILE, Math.sign(a[0] - b[0]), Math.sign(a[1] - b[1])]);
+  }
+  return out;
+}
+
+const standing = []; // reused each frame: [depth, kind, ...]; kinds: 0 building, 1 power pole, 2 train car
+let standingCount = 0;
+function stand(depth, kind, a, b, c, d, e) {
+  let it = standing[standingCount];
+  if (!it) it = standing[standingCount] = new Array(7);
+  it[0] = depth; it[1] = kind; it[2] = a; it[3] = b; it[4] = c; it[5] = d; it[6] = e;
+  standingCount++;
+}
+const MAX_STANDING = 20000; // things drawn standing in one frame
+const POLE_HEIGHT = 9, CONDBIT = 0x4000;
+const carList = [];
+
+function drawBuildings(districts, s, ox, oy, now) {
+  standingCount = 0;
+  const onScreen = (mx, my, reach) => {
+    const [sx, sy] = toScreen(mx, my);
+    return sx >= -reach && sx <= vw + reach && sy >= -reach && sy <= vh + reach + 100 * cam.zoom;
+  };
   for (const d of districts) {
     const p = pictures.get(d * 2);
     if (!p) continue;
     const map = sim.maps[d], bx = (d % sim.gw) * WORLD_W, by = Math.floor(d / sim.gw) * WORLD_H;
     for (let x = 0, i = 0; x < WORLD_W; x++) for (let y = 0; y < WORLD_H; y++, i++) {
       const v = map[i], t = v & LOMASK;
+      if (standingCount >= MAX_STANDING) break;
+      if (isPowerLine(t)) {
+        const mx = (bx + x) * TILE + 8, my = (by + y) * TILE + 8;
+        if (onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 1, bx + x, by + y);
+        continue;
+      }
       let n, cx = x, cy = y;
       if (v & ZONEBIT) {
         n = buildingSide(t);
@@ -347,21 +452,67 @@ function drawBuildings(districts, s, ox, oy) {
         if (cx < 0 || cy < 0 || cx + n > WORLD_W || cy + n > WORLD_H) continue;
       } else if (t >= HOUSE_FIRST && t <= HOUSE_LAST) n = 1; else continue;
       const mx = (bx + cx) * TILE, my = (by + cy) * TILE, side = n * TILE;
-      const [sx, sy] = toScreen(mx + side / 2, my + side / 2);
-      const reach = side * cam.zoom;
-      if (sx < -reach || sx > vw + reach || sy < -reach || sy > vh + reach + 100 * cam.zoom) continue;
+      if (!onScreen(mx + side / 2, my + side / 2, side * cam.zoom)) continue;
       const sp = boxSprite(p, t, cx, cy, n);
-      if (!sp) continue;
-      let b = boxes[boxCount];
-      if (!b) b = boxes[boxCount] = new Array(5);
-      b[0] = my - mx; b[1] = sp; b[2] = side; b[3] = mx; b[4] = my;
-      boxCount++;
+      if (sp) stand(my - mx, 0, sp, side, mx, my);
     }
   }
-  const list = boxes.slice(0, boxCount).sort((a, b) => a[0] - b[0]); // far to near
+  runTrains(districts, now);
+  for (const tr of trains) {
+    const cars = carsOf(tr, carList);
+    for (let c = 0; c < cars.length; c++) {
+      const [mx, my, hx, hy] = cars[c];
+      if (standingCount < MAX_STANDING && onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 2, mx, my, hx, hy, c === 0 ? tr.colour + "!" : tr.colour);
+    }
+  }
+  const list = standing.slice(0, standingCount).sort((a, b) => a[0] - b[0]); // far to near
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (const [, sp, side, mx, my] of list) {
-    ctx.drawImage(sp.canvas, ox + (mx + my) * s, oy + ((my - mx) / 2 - sp.top - side / 2) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
+  const P = (mx, my, h) => [ox + (mx + my) * s, oy + ((my - mx) / 2 - h) * s];
+  const quad = (a, b, c, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); };
+  for (const it of list) {
+    if (it[1] === 0) {
+      const sp = it[2], side = it[3], mx = it[4], my = it[5];
+      ctx.drawImage(sp.canvas, ox + (mx + my) * s, oy + ((my - mx) / 2 - sp.top - side / 2) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
+    } else if (it[1] === 1) { // a pole, and its wires half way to each neighbour that carries power
+      const tx = it[2], ty = it[3], mx = tx * TILE + 8, my = ty * TILE + 8;
+      const foot = P(mx, my, 0), head = P(mx, my, POLE_HEIGHT);
+      ctx.lineWidth = Math.max(1, 0.7 * s); ctx.strokeStyle = "#0e0e10";
+      ctx.beginPath();
+      let along = 0; // 1: wires run east-west, 2: north-south
+      for (const [dx, dy] of STEPS) {
+        const nv = sim.tile(tx + dx, ty + dy);
+        if (!(nv & CONDBIT)) continue;
+        const line = isPowerLine(nv);
+        along |= dx ? 1 : 2;
+        for (const off of [-2, 2]) { // two wires, on the ends of the cross arm
+          const ax = dx ? 0 : off, ay = dx ? off : 0;
+          const a = P(mx + ax, my + ay, POLE_HEIGHT - 1), b = P(mx + dx * 8 + ax, my + dy * 8 + ay, line ? POLE_HEIGHT - 2 : 4);
+          ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+        }
+      }
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, 1.2 * s); ctx.strokeStyle = "#4a321c";
+      ctx.beginPath();
+      ctx.moveTo(foot[0], foot[1]); ctx.lineTo(head[0], head[1]);
+      const arm = along === 2 ? [3, 0] : [0, 3], a = P(mx - arm[0], my - arm[1], POLE_HEIGHT - 1), b = P(mx + arm[0], my + arm[1], POLE_HEIGHT - 1);
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+    } else { // a train car: a long low box, the engine with a sloping nose
+      const mx = it[2], my = it[3], hx = it[4], hy = it[5], lead = it[6].endsWith("!"), colour = lead ? it[6].slice(0, -1) : it[6];
+      const L = 6.2, W = 2.8, lx = hx ? L : W, ly = hy ? L : W, x0 = mx - lx, x1 = mx + lx, y0 = my - ly, y1 = my + ly;
+      const base = 1.5, roof = 7, nose = 3.6;
+      const h = (x, y) => (lead && (x - mx) * hx + (y - my) * hy > 0 ? nose : roof);
+      const nw = [x0, y0], ne = [x1, y0], se = [x1, y1], sw = [x0, y1];
+      const face = (a, b, shade, glass) => {
+        quad(P(a[0], a[1], base), P(b[0], b[1], base), P(b[0], b[1], h(b[0], b[1])), P(a[0], a[1], h(a[0], a[1])), shade);
+        quad(P(a[0], a[1], base + 0.2), P(b[0], b[1], base + 0.2), P(b[0], b[1], base + 1.4), P(a[0], a[1], base + 1.4), colour);
+        const ha = Math.min(h(a[0], a[1]) - 1, 5.6), hb = Math.min(h(b[0], b[1]) - 1, 5.6);
+        if (ha > 3.4 || hb > 3.4) quad(P(a[0], a[1], 3.4), P(b[0], b[1], 3.4), P(b[0], b[1], Math.max(3.4, hb)), P(a[0], a[1], Math.max(3.4, ha)), glass);
+      };
+      face(nw, sw, "#8d97a3", "#17202b"); // the west side
+      face(sw, se, "#b4bcc6", "#243140"); // the south side
+      quad(P(nw[0], nw[1], h(nw[0], nw[1])), P(ne[0], ne[1], h(ne[0], ne[1])), P(se[0], se[1], h(se[0], se[1])), P(sw[0], sw[1], h(sw[0], sw[1])), "#e4e8ed");
+    }
   }
 }
 
@@ -411,7 +562,7 @@ function render(now) {
       if (upright) upright.push(dy * sim.gw + dx);
     }
   }
-  if (upright) { ctx.imageSmoothingEnabled = cam.zoom !== SPRITE_SCALE; drawBuildings(upright, s, ox, oy); mapTransform(); }
+  if (upright) { ctx.imageSmoothingEnabled = cam.zoom !== SPRITE_SCALE; drawBuildings(upright, s, ox, oy, now); mapTransform(); } else trains.length = 0;
   // words stand upright whatever the ground does: drawn in screen pixels at a map point
   const words = (text, mx, my, offX, offY, fill, back) => {
     const [sx, sy] = toScreen(mx, my);
@@ -441,6 +592,7 @@ function render(now) {
   const sp = sim.sprites();
   for (let k = 0; k < sp.n; k++) {
     const o = k * 8, img = spriteImage(sp.w[o], sp.w[o + 1]);
+    if (upright && sp.w[o] === 1) continue; // the game's one train: in this view the railways have trains of their own
     if (img) ctx.drawImage(img, sp.w[o + 2] + sp.w[o + 4], sp.w[o + 3] + sp.w[o + 5]);
   }
   // other players' hands, then mine
@@ -1258,6 +1410,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
