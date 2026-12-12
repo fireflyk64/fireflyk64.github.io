@@ -20,6 +20,10 @@ const DIRT = rgb(0xcc, 0x7f, 0x66), GRASS = rgb(0x00, 0xe6, 0x00), SHADOW = rgb(
 const isGround = (c) => c === DIRT || c === GRASS || c === SHADOW;
 const ROOF = new Set([rgb(0x7f, 0x7f, 0x7f), rgb(0x3f, 0x3f, 0x3f), rgb(0xbf, 0xbf, 0xbf), rgb(0xff, 0xff, 0xff)]);
 const MAX_Z = 30;        // no building's wall is drawn longer than this, in picture pixels
+const FLOOR = 4;         // enhanced walls: sprite rows to a floor (a window as tall as one picture pixel, and as much wall)
+const BAND = 3;          // a run of this many wall pixels of another colour is a band, not windows
+const strip = new Int32Array(MAX_Z + 2);
+const tally = new Map();
 export const RISE = 3;   // screen pixels of height (at zoom 1) for each pixel of wall in the picture
 
 /**
@@ -100,10 +104,14 @@ export function heights(C, side, maxZ = MAX_Z) {
  * @param {Uint8ClampedArray} art RGBA of the footprint as it is drawn flat, side * side
  * @param {Uint8Array} H from heights() for this kind of building
  * @param {number} K sprite pixels per picture pixel of ground width / 2
+ * @param {boolean} enhanced The picture draws a wall a third as tall as it stands here. Exact: each of
+ *   the wall's pixels is stretched to three. Enhanced: across the wall everything stays as drawn (which
+ *   columns are plain, which have windows, the light and dark sides of a round tower); up the wall the
+ *   storeys are drawn afresh at their real size, in the wall's own two colours.
  * @returns {{data: Uint8ClampedArray, width: number, height: number, top: number}} RGBA; the
  *   footprint's west corner (its pixel 0, 0) is at (0, top + side * K / 2)
  */
-export function sprite(art, H, side, K) {
+export function sprite(art, H, side, K, enhanced = true) {
   let zmax = 0;
   for (let i = 0; i < H.length; i++) if (H[i] > zmax) zmax = H[i];
   const top = zmax * RISE * K, W = 2 * side * K, Hpx = top + side * K + K;
@@ -146,7 +154,46 @@ export function sprite(art, H, side, K) {
     if (!z) continue;
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
     const X = sx(x, y), Y0 = sy(x, y), rows = z * RISE * K;
-    if (southOpen || westOpen) {
+    if ((southOpen || westOpen) && enhanced) {
+      // Read this column of wall as the artist meant it, then draw it at its real height.
+      //  - its main colour is the wall;
+      //  - a long run of another colour is a band (a painted base, a dark storey): kept where it is;
+      //  - odd pixels of another colour are windows. The picture had room for one or two; the
+      //    building has one on every floor, so the column gets a window per floor, each the size
+      //    of one pixel, all the way up.
+      let n = 0, base = C[from[g]], shade = 0.7;
+      tally.clear();
+      for (let w = 1; w <= z; w++) {
+        const qx = x + w - 1, qy = y - w + 1;
+        let c = -1;
+        if (qx < side && qy >= 0 && H[qy * side + qx] === 0 && !isGround(C[qy * side + qx])) { c = C[qy * side + qx]; n++; tally.set(c, (tally.get(c) || 0) + 1); }
+        strip[w] = c;
+      }
+      let glass = -1;
+      if (n) {
+        let b = 0;
+        for (const [c, k] of tally) if (k > b) { b = k; base = c; }
+        shade = 1;
+        tally.clear();
+        for (let w = 1; w <= z;) { // runs of one colour that is not the wall
+          const c = strip[w];
+          let e = w + 1;
+          while (e <= z && strip[e] === c) e++;
+          if (c < 0 || c === base) { for (let k = w; k < e; k++) strip[k] = -1; }
+          else if (e - w < BAND) { tally.set(c, (tally.get(c) || 0) + e - w); for (let k = w; k < e; k++) strip[k] = -1; } // windows
+          w = e; // a band stays in strip
+        }
+        b = 0;
+        for (const [c, k] of tally) if (k > b) { b = k; glass = c; }
+      } else for (let w = 1; w <= z; w++) strip[w] = -1;
+      for (let r = 0; r < rows; r++) {
+        const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1, f = r % FLOOR;
+        let c = base;
+        if (strip[w] >= 0) c = strip[w];
+        else if (glass >= 0 && (f === 1 || f === 2) && r < rows - 1) c = glass;
+        put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
+      }
+    } else if (southOpen || westOpen) {
       for (let r = 0; r < rows; r++) {
         const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1; // 1 just above the ground .. z under the roof
         const qx = x + w - 1, qy = y - w + 1;

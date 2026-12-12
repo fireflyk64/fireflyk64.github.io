@@ -293,6 +293,10 @@ function shapeOf(t, n) {
   shapes.set(t, H);
   return H;
 }
+// The walls: enhanced (storeys redrawn at their real size) or exactly the picture's pixels, stretched. Key X.
+let exactArt = false;
+try { exactArt = localStorage.getItem("mt-exact-art") === "1"; } catch { /* no storage */ }
+function setExactArt(on) { exactArt = !!on; try { localStorage.setItem("mt-exact-art", exactArt ? "1" : "0"); } catch { /* no storage */ } }
 const boxes = []; // reused each frame: [depth, sprite, side, map x, map y]
 let boxCount = 0;
 // A building is drawn once, as a small picture, and that picture is reused
@@ -301,7 +305,7 @@ const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
 const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
 
 function boxSprite(p, t, cx, cy, n) {
-  let key = "";
+  let key = exactArt ? "x" : "";
   for (let x = cx; x < cx + n; x++) for (let y = cy; y < cy + n; y++) key += p.drawn[x * WORLD_H + y] + ",";
   let sp = boxSprites.get(key);
   if (sp !== undefined) return sp;
@@ -317,7 +321,7 @@ function boxSprite(p, t, cx, cy, n) {
         art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4);
       }
     }
-    const made = sprite(art, H, side, SPRITE_SCALE);
+    const made = sprite(art, H, side, SPRITE_SCALE, !exactArt);
     const canvas = document.createElement("canvas");
     canvas.width = made.width; canvas.height = made.height;
     canvas.getContext("2d").putImageData(new ImageData(made.data, made.width, made.height), 0, 0);
@@ -679,6 +683,7 @@ addEventListener("keydown", (e) => {
   else if (k === "-") zoomStep(-1);
   else if (k === "Escape") setTool(PAN);
   else if (k === "i") setIso(!cam.iso); // the ground flat on, or at an angle
+  else if (k === "x") { setExactArt(!exactArt); banner(exactArt ? "Buildings: the original pixels, stretched" : "Buildings: enhanced walls", 2500); }
   else if (k >= "0" && k <= "4") session.submit(["speed", +k]);
 });
 addEventListener("keyup", (e) => { keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key); });
@@ -1253,6 +1258,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
