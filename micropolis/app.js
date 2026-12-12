@@ -3,7 +3,8 @@
 // Micropolis Together, a modified version of Micropolis. GPL-3.0-or-later
 // with the additional terms of MicropolisGPLLicenseNotice.md.
 
-import { heights, sprite } from "./upright.js";
+import { heights, modelHeights, sprite } from "./upright.js";
+import { MODELS } from "./models.js";
 import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, MACBINARY_BYTES, base64ToBytes } from "./sim.js";
 import { Session } from "./session.js";
 import { joinRoom, CODE_RE } from "./net.js";
@@ -306,6 +307,7 @@ function shapeOf(t, n) {
       C[(r * TILE + y) * side + c * TILE + x] = (sheet[o] << 16) | (sheet[o + 1] << 8) | sheet[o + 2];
     }
   }
+  if (MODELS[t]) { H = modelHeights(MODELS[t], side); shapes.set(t, H); return H; } // modelled by hand: see models.js
   H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined, BUILDING_NOTES[t]); // the big flat places are mostly paving
   shapes.set(t, H);
   return H;

@@ -163,6 +163,47 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
 }
 
 /**
+ * The heights of a building somebody modelled by hand (the "Building modeller" page): boxes and
+ * cylinders standing on the ground of the picture, each from a base up a height, under a flat,
+ * pyramid (cone), ridged or domed roof. All in picture pixels.
+ * @param {{shapes: Array}} model one building of the modeller's copied text
+ * @returns {Uint8Array} as heights() gives, and with it by ground position G (wall heights),
+ *   lift (the roof above the wall) and from (the roof's pixel in the picture)
+ */
+export function modelHeights(model, side, maxZ = 60) {
+  const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
+  const shapes = (model.shapes || []).slice(0, 64);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const u = x + 0.5, v = y + 0.5;
+    let wall = 0, up = 0;
+    for (const s of shapes) {
+      let e; // 0 at the shape's edge .. 1 at its middle (ridge), or -1 outside it
+      if (s.type === "cyl") {
+        const q = Math.hypot(u - s.cx, v - s.cy) / Math.max(0.5, s.r);
+        if (q > 1) continue;
+        e = s.roof === "dome" ? Math.sqrt(1 - q * q) : 1 - q;
+      } else {
+        if (u < s.x0 || u > s.x1 || v < s.y0 || v > s.y1) continue;
+        const w = Math.max(1, s.x1 - s.x0), d = Math.max(1, s.y1 - s.y0), ex = Math.min(u - s.x0, s.x1 - u), ey = Math.min(v - s.y0, s.y1 - v);
+        if (s.roof === "gable-ew") e = ey / (d / 2);
+        else if (s.roof === "gable-ns") e = ex / (w / 2);
+        else { e = Math.min(1, Math.min(ex, ey) / (Math.min(w, d) / 2)); if (s.roof === "dome") e = Math.sqrt(1 - (1 - e) * (1 - e)); }
+      }
+      const top = Math.max(0, (+s.base || 0) + (+s.height || 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
+      if (top + r > wall + up) { wall = top; up = r; }
+    }
+    wall = Math.min(maxZ, Math.round(wall)); up = Math.min(maxZ, Math.round(up));
+    if (!wall && !up) continue;
+    if (!wall) { wall = 1; up = Math.max(0, up - 1); }
+    const g = y * side + x, px = Math.min(side - 1, x + wall), py = Math.max(0, y - wall);
+    G[g] = wall; lift[g] = up; from[g] = py * side + px;
+    if (wall > H[from[g]]) H[from[g]] = wall;
+  }
+  H.G = G; H.lift = lift; H.from = from;
+  return H;
+}
+
+/**
  * Draw a building standing up.
  * @param {Uint8ClampedArray} art RGBA of the footprint as it is drawn flat, side * side
  * @param {Uint8Array} H from heights() for this kind of building
@@ -187,6 +228,10 @@ export function sprite(art, H, side, K, enhanced = true) {
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const i = y * side + x, z = H[i];
     if (C[i] === DIRT) dirt++; else if (C[i] === GRASS) grass++;
+    if (H.G) { // a modelled building: by where it stands
+      for (let t = 0; t <= H.G[i]; t++) { const qx = x + t, qy = y - t; if (H.G[i] === 0 || qx >= side || qy < 0) break; covered[qy * side + qx] = 1; }
+      continue;
+    }
     if (!z) continue;
     covered[i] = 1;
     for (let t = 1; t <= z; t++) { const qx = x - t, qy = y + t; if (qx < 0 || qy >= side) break; covered[qy * side + qx] = 1; }
@@ -208,7 +253,8 @@ export function sprite(art, H, side, K, enhanced = true) {
   }
   // the columns, far to near: each roof pixel stands where its wall reaches the ground
   const G = new Uint8Array(side * side), from = new Int32Array(side * side).fill(-1); // by ground position: height, roof pixel
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+  if (H.G) { G.set(H.G); from.set(H.from); }
+  else for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const i = y * side + x, z = H[i];
     if (!z) continue;
     const t = Math.min(z, x, side - 1 - y), g = (y + t) * side + (x - t);
@@ -239,7 +285,7 @@ export function sprite(art, H, side, K, enhanced = true) {
     const y = x + d, g = y * side + x, z = G[g];
     if (!z) continue;
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
-    const X = sx(x, y), Y0 = sy(x, y), lift = rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
+    const X = sx(x, y), Y0 = sy(x, y), lift = H.lift ? H.lift[g] : rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
     if ((southOpen || westOpen) && enhanced) {
       // Read this column of wall as the artist meant it, then draw it at its real height.
       //  - its main colour is the wall;
