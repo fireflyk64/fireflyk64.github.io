@@ -172,10 +172,11 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  */
 export function modelHeights(model, side, maxZ = 60) {
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
+  const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
   const shapes = (model.shapes || []).slice(0, 64);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = x + 0.5, v = y + 0.5;
-    let wall = 0, up = 0;
+    let wall = 0, up = 0, start = 0, under = 0;
     for (const s of shapes) {
       let e; // 0 at the shape's edge .. 1 at its middle (ridge), or -1 outside it
       if (s.type === "cyl") {
@@ -190,8 +191,11 @@ export function modelHeights(model, side, maxZ = 60) {
         else { e = Math.min(1, Math.min(ex, ey) / (Math.min(w, d) / 2)); if (s.roof === "dome") e = Math.sqrt(1 - (1 - e) * (1 - e)); }
       }
       const top = Math.max(0, (+s.base || 0) + (+s.height || 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
-      if (top + r > wall + up) { wall = top; up = r; }
+      if (top + r > wall + up) { under = Math.max(under, wall + up); wall = top; up = r; start = Math.max(0, +s.base || 0); }
+      else under = Math.max(under, top + r);
     }
+    // a shape that starts above whatever is under it stands in the air there (a deck on posts)
+    if (start > under + 0.5) { base[y * side + x] = Math.min(maxZ, Math.round(start)); low[y * side + x] = Math.min(maxZ, Math.round(under)); }
     wall = Math.min(maxZ, Math.round(wall)); up = Math.min(maxZ, Math.round(up));
     if (!wall && !up) continue;
     if (!wall) { wall = 1; up = Math.max(0, up - 1); }
@@ -199,7 +203,7 @@ export function modelHeights(model, side, maxZ = 60) {
     G[g] = wall; lift[g] = up; from[g] = py * side + px;
     if (wall > H[from[g]]) H[from[g]] = wall;
   }
-  H.G = G; H.lift = lift; H.from = from;
+  H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low;
   return H;
 }
 
@@ -286,6 +290,7 @@ export function sprite(art, H, side, K, enhanced = true) {
     if (!z) continue;
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
     const X = sx(x, y), Y0 = sy(x, y), lift = H.lift ? H.lift[g] : rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
+    const airTo = H.base ? H.base[g] * RISE * K : 0, airFrom = H.base ? H.low[g] * RISE * K : 0; // rows of open air under a deck
     if ((southOpen || westOpen) && enhanced) {
       // Read this column of wall as the artist meant it, then draw it at its real height.
       //  - its main colour is the wall;
@@ -323,6 +328,7 @@ export function sprite(art, H, side, K, enhanced = true) {
         if (u) { base = u[0]; glass = u[1]; shade = 1; }
       }
       for (let r = 0; r < rows; r++) {
+        if (r >= airFrom && r < airTo) continue;
         const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1, f = r % FLOOR;
         let c = base;
         if (strip[w] >= 0) c = strip[w];
@@ -331,6 +337,7 @@ export function sprite(art, H, side, K, enhanced = true) {
       }
     } else if (southOpen || westOpen) {
       for (let r = 0; r < rows; r++) {
+        if (r >= airFrom && r < airTo) continue;
         const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1; // 1 just above the ground .. z under the roof
         const qx = x + w - 1, qy = y - w + 1;
         // the west and south walls are the two the picture shows: their own pixels, as drawn
