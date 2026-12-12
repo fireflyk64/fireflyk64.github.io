@@ -158,9 +158,27 @@ function forgetPictures() {
 }
 function forgetAllPictures() { for (const p of pictures.values()) p.drawn.fill(0xffff); }
 
-const cam = { x: MAP_PW / 2, y: MAP_PH / 2, zoom: 1 }; // map pixel at the centre of the view; screen px per map px (CSS px)
-const ZOOMS = [0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
-const minZoom = () => (isWorld() ? ZOOMS[0] : 0.25); // far enough out to see all of it
+const cam = { x: MAP_PW / 2, y: MAP_PH / 2, zoom: 1, iso: false }; // map pixel at the centre of the view; screen px per map px (CSS px); iso: the ground seen at an angle
+try { cam.iso = localStorage.getItem("mt-iso") === "1"; } catch { /* no storage */ }
+// The view is one linear map from map pixels (relative to the middle of the
+// view) to screen pixels: plain scaling, or the classic 2:1 diamond, in which
+// a tile is 32 x 16 at zoom 1. Only the drawing and the pointer use it; the
+// city knows nothing of it.
+const project = (dx, dy) => (cam.iso ? [(dx - dy) * cam.zoom, (dx + dy) * cam.zoom / 2] : [dx * cam.zoom, dy * cam.zoom]);
+const unproject = (u, v) => (cam.iso ? [(u + 2 * v) / 2 / cam.zoom, (2 * v - u) / 2 / cam.zoom] : [u / cam.zoom, v / cam.zoom]);
+const toScreen = (mx, my) => { const [u, v] = project(mx - cam.x, my - cam.y); return [u + vw / 2, v + vh / 2]; };
+const toMap = (sx, sy) => { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); return [cam.x + dx, cam.y + dy]; };
+/** Move the view so that map point (mx, my) is under screen point (sx, sy). */
+function camPut(mx, my, sx, sy) { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); cam.x = mx - dx; cam.y = my - dy; }
+function setIso(on) {
+  cam.iso = !!on;
+  try { localStorage.setItem("mt-iso", cam.iso ? "1" : "0"); } catch { /* no storage */ }
+  cam.zoom = Math.max(minZoom(), cam.zoom);
+  clampCam();
+}
+const ZOOMS = [0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+// far enough out to see all of it; at an angle the map is twice as wide on the screen
+const minZoom = () => (isWorld() ? (cam.iso ? 0.03125 : 0.0625) : cam.iso ? 0.125 : 0.25);
 let worldKey = "";
 // The size of the world can change under us: a new city, a loaded one, the room's.
 function sizeWorld() {
@@ -192,17 +210,19 @@ function resize() {
   if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
 }
 function clampCam() {
+  if (cam.iso) { // the middle of the view stays on the map
+    cam.x = Math.min(MAP_PW, Math.max(0, cam.x)); cam.y = Math.min(MAP_PH, Math.max(0, cam.y));
+    return;
+  }
   const hw = vw / 2 / cam.zoom, hh = vh / 2 / cam.zoom;
   cam.x = hw * 2 >= MAP_PW ? MAP_PW / 2 : Math.min(MAP_PW - hw, Math.max(hw, cam.x));
   cam.y = hh * 2 >= MAP_PH ? MAP_PH / 2 : Math.min(MAP_PH - hh, Math.max(hh, cam.y));
 }
-const toMapX = (sx) => cam.x + (sx - vw / 2) / cam.zoom;
-const toMapY = (sy) => cam.y + (sy - vh / 2) / cam.zoom;
 function zoomAt(sx, sy, z) {
   z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(minZoom(), z));
-  const mx = toMapX(sx), my = toMapY(sy);
+  const [mx, my] = toMap(sx, sy);
   cam.zoom = z;
-  cam.x = mx - (sx - vw / 2) / z; cam.y = my - (sy - vh / 2) / z;
+  camPut(mx, my, sx, sy);
   clampCam();
 }
 function zoomStep(dir, sx = vw / 2, sy = vh / 2) {
@@ -246,15 +266,41 @@ function render(now) {
   const s = cam.zoom * dpr;
   let ox = Math.round(view.width / 2 - cam.x * s), oy = Math.round(view.height / 2 - cam.y * s);
   if (now < shakeUntil) { ox += Math.round((Math.random() - 0.5) * 12 * dpr); oy += Math.round((Math.random() - 0.5) * 12 * dpr); }
-  ctx.setTransform(s, 0, 0, s, ox, oy);
-  const small = cam.zoom < 0.5, blink = Math.floor(now / 500) % 2 === 0;
-  const hw = view.width / 2 / s, hh = view.height / 2 / s;
-  const dx0 = Math.max(0, Math.floor((cam.x - hw - 16) / DPW)), dx1 = Math.min(sim.gw - 1, Math.floor((cam.x + hw + 16) / DPW));
-  const dy0 = Math.max(0, Math.floor((cam.y - hh - 16) / DPH)), dy1 = Math.min(sim.gh - 1, Math.floor((cam.y + hh + 16) / DPH));
-  ctx.imageSmoothingEnabled = small ? cam.zoom < 0.25 : cam.zoom < 1;
-  for (let dy = dy0; dy <= dy1; dy++) {
-    for (let dx = dx0; dx <= dx1; dx++) ctx.drawImage(picture(dy * sim.gw + dx, small, blink), dx * DPW, dy * DPH, DPW, DPH);
+  if (cam.iso) {
+    ox = view.width / 2 - (cam.x - cam.y) * s + (ox - Math.round(view.width / 2 - cam.x * s));
+    oy = view.height / 2 - (cam.x + cam.y) * s / 2 + (oy - Math.round(view.height / 2 - cam.y * s));
   }
+  const mapTransform = () => { if (cam.iso) ctx.setTransform(s, s / 2, -s, s / 2, ox, oy); else ctx.setTransform(s, 0, 0, s, ox, oy); };
+  mapTransform();
+  const small = cam.zoom < 0.5, blink = Math.floor(now / 500) % 2 === 0;
+  // the districts the view touches: the box around the view's four corners on the map
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [cx, cy] of [[0, 0], [vw, 0], [0, vh], [vw, vh]]) { const [mx, my] = toMap(cx, cy); x0 = Math.min(x0, mx); x1 = Math.max(x1, mx); y0 = Math.min(y0, my); y1 = Math.max(y1, my); }
+  const dx0 = Math.max(0, Math.floor((x0 - 16) / DPW)), dx1 = Math.min(sim.gw - 1, Math.floor((x1 + 16) / DPW));
+  const dy0 = Math.max(0, Math.floor((y0 - 16) / DPH)), dy1 = Math.min(sim.gh - 1, Math.floor((y1 + 16) / DPH));
+  // seen at an angle that box has corners the view does not reach: a district wholly off one side is left out
+  const inView = (dx, dy) => {
+    if (!cam.iso) return true;
+    let l = 0, r = 0, t = 0, b = 0;
+    for (const [mx, my] of [[dx * DPW, dy * DPH], [(dx + 1) * DPW, dy * DPH], [dx * DPW, (dy + 1) * DPH], [(dx + 1) * DPW, (dy + 1) * DPH]]) {
+      const [sx, sy] = toScreen(mx, my);
+      if (sx < -32) l++; if (sx > vw + 32) r++; if (sy < -32) t++; if (sy > vh + 32) b++;
+    }
+    return l < 4 && r < 4 && t < 4 && b < 4;
+  };
+  ctx.imageSmoothingEnabled = cam.iso ? cam.zoom < 2 : small ? cam.zoom < 0.25 : cam.zoom < 1;
+  const lap = cam.iso ? 0.5 / cam.zoom : 0; // turned pictures would show hairlines between them
+  for (let dy = dy0; dy <= dy1; dy++) {
+    for (let dx = dx0; dx <= dx1; dx++) if (inView(dx, dy)) ctx.drawImage(picture(dy * sim.gw + dx, small, blink), dx * DPW, dy * DPH, DPW + lap, DPH + lap);
+  }
+  // words stand upright whatever the ground does: drawn in screen pixels at a map point
+  const words = (text, mx, my, offX, offY, fill, back) => {
+    const [sx, sy] = toScreen(mx, my);
+    ctx.setTransform(dpr, 0, 0, dpr, ox - (cam.iso ? view.width / 2 - (cam.x - cam.y) * s : Math.round(view.width / 2 - cam.x * s)), oy - (cam.iso ? view.height / 2 - (cam.x + cam.y) * s / 2 : Math.round(view.height / 2 - cam.y * s)));
+    if (back) { ctx.fillStyle = back; ctx.fillRect(sx + offX - 4, sy + offY - 14, ctx.measureText(text).width + 8, 15); }
+    ctx.fillStyle = fill; ctx.fillText(text, sx + offX, sy + offY);
+    mapTransform();
+  };
   forgetPictures();
   ctx.imageSmoothingEnabled = false;
   if (isWorld()) { // the borders between districts, and their names
@@ -265,12 +311,12 @@ function render(now) {
     for (let dy = Math.max(1, dy0); dy <= dy1; dy++) { ctx.moveTo(dx0 * DPW, dy * DPH); ctx.lineTo((dx1 + 1) * DPW, dy * DPH); }
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = `600 ${Math.round(13 / cam.zoom)}px system-ui, sans-serif`;
+    ctx.font = "600 13px system-ui, sans-serif";
     ctx.textBaseline = "top";
     for (let dy = dy0; dy <= dy1; dy++) for (let dx = dx0; dx <= dx1; dx++) {
-      const label = distName(dy * sim.gw + dx), x = dx * DPW + 5 / cam.zoom, y = dy * DPH + 4 / cam.zoom;
-      ctx.fillStyle = "#000a"; ctx.fillText(label, x + 1 / cam.zoom, y + 1 / cam.zoom);
-      ctx.fillStyle = "#fffc"; ctx.fillText(label, x, y);
+      const label = distName(dy * sim.gw + dx), ax = cam.iso ? -8 : 5, ay = cam.iso ? 8 : 4; // under the corner of the diamond
+      words(label, dx * DPW, dy * DPH, ax + 1, ay + 1, "#000a");
+      words(label, dx * DPW, dy * DPH, ax, ay, "#fffc");
     }
   }
   const sp = sim.sprites();
@@ -280,18 +326,14 @@ function render(now) {
   }
   // other players' hands, then mine
   const lw = Math.max(1.5, 2 / cam.zoom);
-  ctx.font = `${Math.round(12 / cam.zoom)}px system-ui, sans-serif`;
+  ctx.font = "12px system-ui, sans-serif";
   ctx.textBaseline = "bottom";
   for (const [id, p] of peers) {
     if (!p.on || now - p.at > 6000) continue;
     const [rx, ry, n] = toolRect(p.tool, p.x, p.y);
     ctx.lineWidth = lw; ctx.strokeStyle = colorOf(id);
     ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
-    const label = p.name || "Player " + id, tw = ctx.measureText(label).width, th = 15 / cam.zoom;
-    ctx.fillStyle = colorOf(id);
-    ctx.fillRect(rx * TILE - lw / 2, ry * TILE - th, tw + 8 / cam.zoom, th);
-    ctx.fillStyle = "#111";
-    ctx.fillText(label, rx * TILE + 3 / cam.zoom, ry * TILE - 1 / cam.zoom);
+    words(p.name || "Player " + id, rx * TILE, ry * TILE, 3, -1, "#111", colorOf(id));
   }
   if (hand.over && tool !== PAN) {
     const [rx, ry, n] = toolRect(tool, hand.tx, hand.ty);
@@ -382,8 +424,14 @@ function drawMini() {
     mctx.stroke();
   }
   mctx.strokeStyle = "#fff"; mctx.lineWidth = 1;
-  mctx.strokeRect(Math.round((cam.x - vw / 2 / cam.zoom) * k) + 0.5, Math.round((cam.y - vh / 2 / cam.zoom) * k) + 0.5,
-    Math.max(3, Math.round(vw / cam.zoom * k)), Math.max(3, Math.round(vh / cam.zoom * k)));
+  if (cam.iso) { // the view is a diamond on the map
+    mctx.beginPath();
+    [[0, 0], [vw, 0], [vw, vh], [0, vh]].forEach(([cx, cy], i) => { const [mx, my] = toMap(cx, cy); if (i) mctx.lineTo(mx * k, my * k); else mctx.moveTo(mx * k, my * k); });
+    mctx.closePath(); mctx.stroke();
+  } else {
+    mctx.strokeRect(Math.round((cam.x - vw / 2 / cam.zoom) * k) + 0.5, Math.round((cam.y - vh / 2 / cam.zoom) * k) + 0.5,
+      Math.max(3, Math.round(vw / cam.zoom * k)), Math.max(3, Math.round(vh / cam.zoom * k)));
+  }
   for (const [id, p] of peers) {
     if (!p.on) continue;
     mctx.fillStyle = colorOf(id);
@@ -428,7 +476,7 @@ let drag = null;            // { kind: "pan"|"tool", ... }
 let pinch = null;
 
 const local = (e) => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const tileAt = (sx, sy) => [Math.floor(toMapX(sx) / TILE), Math.floor(toMapY(sy) / TILE)];
+const tileAt = (sx, sy) => { const [mx, my] = toMap(sx, sy); return [Math.floor(mx / TILE), Math.floor(my / TILE)]; };
 const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < sim.tilesW && ty < sim.tilesH;
 
 function useTool(tx, ty, first, from) {
@@ -448,14 +496,16 @@ view.addEventListener("pointerdown", (e) => {
   $("zone").hidden = true;
   if (pointers.size === 2) { // two fingers: move and zoom, whatever the tool
     const [a, b] = [...pointers.values()];
-    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom, mx: toMapX((a.x + b.x) / 2), my: toMapY((a.y + b.y) / 2) };
+    const [pmx, pmy] = toMap((a.x + b.x) / 2, (a.y + b.y) / 2);
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom, mx: pmx, my: pmy };
     drag = null;
     return;
   }
   if (pointers.size > 2) return;
   const panning = tool === PAN || e.button === 1 || e.button === 2;
   if (panning) {
-    drag = { kind: "pan", mx: toMapX(sx), my: toMapY(sy) };
+    const [dmx, dmy] = toMap(sx, sy);
+    drag = { kind: "pan", mx: dmx, my: dmy };
     view.classList.add("panning");
   } else if (e.button === 0) {
     const [tx, ty] = tileAt(sx, sy);
@@ -472,7 +522,7 @@ view.addEventListener("pointermove", (e) => {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
     cam.zoom = Math.min(4, Math.max(minZoom(), pinch.zoom * d / Math.max(1, pinch.d)));
-    cam.x = pinch.mx - (cx - vw / 2) / cam.zoom; cam.y = pinch.my - (cy - vh / 2) / cam.zoom;
+    camPut(pinch.mx, pinch.my, cx, cy);
     clampCam();
     return;
   }
@@ -481,7 +531,7 @@ view.addEventListener("pointermove", (e) => {
   hand.tx = tx; hand.ty = ty;
   if (!drag) return;
   if (drag.kind === "pan") {
-    cam.x = drag.mx - (sx - vw / 2) / cam.zoom; cam.y = drag.my - (sy - vh / 2) / cam.zoom;
+    camPut(drag.mx, drag.my, sx, sy);
     clampCam();
   } else if (drag.line && (tx !== drag.last[0] || ty !== drag.last[1]) && onMap(tx, ty)) {
     useTool(tx, ty, false, drag.last);
@@ -513,17 +563,21 @@ addEventListener("keydown", (e) => {
   else if (k === "+" || k === "=") zoomStep(1);
   else if (k === "-") zoomStep(-1);
   else if (k === "Escape") setTool(PAN);
+  else if (k === "i") setIso(!cam.iso); // the ground flat on, or at an angle
   else if (k >= "0" && k <= "4") session.submit(["speed", +k]);
 });
 addEventListener("keyup", (e) => { keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key); });
 addEventListener("blur", () => keys.clear());
 function keyPan(dt) {
   if (!keys.size) return;
-  const v = 900 * dt / 1000 / cam.zoom;
-  if (keys.has("ArrowLeft") || keys.has("a")) cam.x -= v;
-  if (keys.has("ArrowRight") || keys.has("d")) cam.x += v;
-  if (keys.has("ArrowUp") || keys.has("w")) cam.y -= v;
-  if (keys.has("ArrowDown") || keys.has("s")) cam.y += v;
+  const v = 900 * dt / 1000; // screen pixels: the keys move the view the way they point
+  let u = 0, w = 0;
+  if (keys.has("ArrowLeft") || keys.has("a")) u -= v;
+  if (keys.has("ArrowRight") || keys.has("d")) u += v;
+  if (keys.has("ArrowUp") || keys.has("w")) w -= v;
+  if (keys.has("ArrowDown") || keys.has("s")) w += v;
+  const [dx, dy] = unproject(u, w);
+  cam.x += dx; cam.y += dy;
   clampCam();
 }
 
@@ -593,7 +647,7 @@ function onSimEvent(kind, a, b, c, d, text, actor, dist) {
         const row = document.createElement("div"), l = document.createElement("span");
         l.textContent = label; row.append(l, lv(i)); z.append(row);
       }
-      const sx = (queryAt.tx * TILE + TILE - cam.x) * cam.zoom + vw / 2, sy = (queryAt.ty * TILE + TILE - cam.y) * cam.zoom + vh / 2;
+      const [sx, sy] = toScreen(queryAt.tx * TILE + TILE, queryAt.ty * TILE + TILE);
       z.style.left = Math.min(vw - 190, Math.max(4, sx + 8)) + "px";
       z.style.top = Math.min(vh - 140, Math.max(4, sy + 8)) + "px";
       z.hidden = false;
@@ -1053,6 +1107,6 @@ addEventListener("resize", () => { resize(); clampCam(); });
 setInterval(() => { roomDirty = true; }, 1000);
 
 // For the tests and the curious.
-window.mt = { sim, session, S, TOOL, cam, goTo, setTool, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
