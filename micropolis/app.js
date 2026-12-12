@@ -788,13 +788,22 @@ mini.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType ===
 // ---------------------------------------------------------------- tools and the hand
 
 let tool = PAN;
+// Letters that pick tools (the user's choice of them, 2026-12-12); a letter with two takes the other on a second press.
+const TOOL_KEYS = {
+  b: [TOOL.BULLDOZER], q: [TOOL.QUERY], r: [TOOL.ROAD], e: [TOOL.WIRE], t: [TOOL.RAILROAD],
+  h: [TOOL.RESIDENTIAL], c: [TOOL.COMMERCIAL], i: [TOOL.INDUSTRIAL],
+  f: [TOOL.FIRESTATION, TOOL.POLICESTATION], p: [TOOL.PARK, TOOL.STADIUM],
+};
+const HOLD_MS = 350;
+let beforeDozer = PAN, dozerDown = 0;
 const hand = { over: false, tx: 0, ty: 0, sentAt: 0, sx: -1, sy: -1, stool: -2, son: false };
 const toolsEl = $("tools");
 for (const [id, icon, label] of TOOLS) {
   const b = document.createElement("button");
   b.dataset.tool = id;
   const cost = id >= 0 && TOOL_COST[id] ? ` ($${TOOL_COST[id]})` : "";
-  b.title = label + cost;
+  const key = Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k].includes(id));
+  b.title = label + cost + (key ? " (" + key.toUpperCase() + ")" : id === PAN ? " (Esc)" : "");
   if (icon) { const im = document.createElement("img"); im.src = `img/tool_${icon}.png`; im.alt = label; b.append(im); }
   else { b.textContent = "✋"; b.className = "hand"; }
   b.addEventListener("click", () => setTool(id));
@@ -902,12 +911,24 @@ addEventListener("keydown", (e) => {
   else if (k === "+" || k === "=") zoomStep(1);
   else if (k === "-") zoomStep(-1);
   else if (k === "Escape") setTool(PAN);
-  else if (k === "i") setIso(!cam.iso); // the ground flat on, or at an angle
+  else if (k === "v") setIso(!cam.iso); // the view: the ground flat on, or at an angle
+  else if (TOOL_KEYS[k] && !e.repeat) {
+    // a letter picks a tool; where a letter has two, pressing it again takes the other
+    const list = TOOL_KEYS[k], at = list.indexOf(tool);
+    if (k === "b") { beforeDozer = tool === TOOL.BULLDOZER ? beforeDozer : tool; dozerDown = performance.now(); }
+    setTool(list[(at + 1) % list.length]);
+  }
   else if (k === "x") { setExactArt(!exactArt); banner(exactArt ? "Buildings: the original pixels, stretched" : "Buildings: enhanced walls", 2500); }
   else if (k >= "0" && k <= "4") session.submit(["speed", +k]);
 });
-addEventListener("keyup", (e) => { keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key); });
-addEventListener("blur", () => keys.clear());
+addEventListener("keyup", (e) => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  keys.delete(k);
+  // B held down while clicking is the bulldozer for just that long: let go and the tool from before is back. A tap keeps it.
+  if (k === "b" && dozerDown && tool === TOOL.BULLDOZER && performance.now() - dozerDown > HOLD_MS) setTool(beforeDozer);
+  if (k === "b") dozerDown = 0;
+});
+addEventListener("blur", () => { keys.clear(); dozerDown = 0; });
 function keyPan(dt) {
   if (!keys.size) return;
   const v = 900 * dt / 1000; // screen pixels: the keys move the view the way they point
@@ -1478,6 +1499,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { get tool() { return tool; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
