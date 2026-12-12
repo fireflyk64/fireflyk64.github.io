@@ -101,7 +101,7 @@ export function heights(C, side, maxZ = MAX_Z) {
  * @param {Uint8Array} H from heights() for this kind of building
  * @param {number} K sprite pixels per picture pixel of ground width / 2
  * @returns {{data: Uint8ClampedArray, width: number, height: number, top: number}} RGBA; the
- *   footprint's far corner is at (width / 2, top)
+ *   footprint's west corner (its pixel 0, 0) is at (0, top + side * K / 2)
  */
 export function sprite(art, H, side, K) {
   let zmax = 0;
@@ -127,7 +127,8 @@ export function sprite(art, H, side, K) {
       data[o] = ((c >> 16) & 255) * s; data[o + 1] = ((c >> 8) & 255) * s; data[o + 2] = (c & 255) * s; data[o + 3] = 255;
     }
   };
-  const sx = (x, y) => (x - y) * K + side * K - K, sy = (x, y) => Math.floor((x + y) * K / 2) + top;
+  // seen from the south-west, as the pictures are drawn: x runs up and right, y down and right
+  const sx = (x, y) => (x + y) * K, sy = (x, y) => Math.floor((y - x + side - 1) * K / 2) + top;
   for (let d = 0; d <= 2 * (side - 1); d++) for (let x = Math.max(0, d - side + 1); x <= Math.min(side - 1, d); x++) {
     const y = d - x, i = y * side + x;
     put(sx(x, y), sy(x, y), 2 * K, K + 1, covered[i] ? bare : C[i], 1, 1);
@@ -140,19 +141,19 @@ export function sprite(art, H, side, K) {
     const t = Math.min(z, x, side - 1 - y), g = (y + t) * side + (x - t);
     if (z > G[g]) { G[g] = z; from[g] = i; }
   }
-  for (let d = 0; d <= 2 * (side - 1); d++) for (let x = Math.max(0, d - side + 1); x <= Math.min(side - 1, d); x++) {
-    const y = d - x, g = y * side + x, z = G[g];
+  for (let d = 1 - side; d <= side - 1; d++) for (let x = Math.max(0, -d); x <= Math.min(side - 1, side - 1 - d); x++) {
+    const y = x + d, g = y * side + x, z = G[g];
     if (!z) continue;
-    const southOpen = y === side - 1 || G[g + side] < z, eastOpen = x === side - 1 || G[g + 1] < z;
+    const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
     const X = sx(x, y), Y0 = sy(x, y), rows = z * RISE * K;
-    if (southOpen || eastOpen) {
+    if (southOpen || westOpen) {
       for (let r = 0; r < rows; r++) {
         const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1; // 1 just above the ground .. z under the roof
         const qx = x + w - 1, qy = y - w + 1;
-        let c = qx < side && qy >= 0 ? C[qy * side + qx] : C[from[g]];
-        // off the wall (ground, or a roof seen through from a side the picture does not show): plain
-        if (isGround(c) || (qx < side && qy >= 0 && H[qy * side + qx] > 0)) c = C[from[g]];
-        put(X, Y0 + K - r, 2 * K, 1, c, 0.8, 0.55);
+        // the west and south walls are the two the picture shows: their own pixels, as drawn
+        let c = qx < side && qy >= 0 ? C[qy * side + qx] : C[from[g]], shade = 1;
+        if (isGround(c) || (qx < side && qy >= 0 && H[qy * side + qx] > 0)) { c = C[from[g]]; shade = 0.7; } // not wall there: plain
+        put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     }
     put(X, Y0 - rows, 2 * K, K + 1, C[from[g]], 1, 1);

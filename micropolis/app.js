@@ -165,8 +165,9 @@ try { cam.iso = localStorage.getItem("mt-iso") === "1"; } catch { /* no storage 
 // view) to screen pixels: plain scaling, or the classic 2:1 diamond, in which
 // a tile is 32 x 16 at zoom 1. Only the drawing and the pointer use it; the
 // city knows nothing of it.
-const project = (dx, dy) => (cam.iso ? [(dx - dy) * cam.zoom, (dx + dy) * cam.zoom / 2] : [dx * cam.zoom, dy * cam.zoom]);
-const unproject = (u, v) => (cam.iso ? [(u + 2 * v) / 2 / cam.zoom, (2 * v - u) / 2 / cam.zoom] : [u / cam.zoom, v / cam.zoom]);
+// The angled view looks from the south-west, the side the game's pictures of buildings are drawn from.
+const project = (dx, dy) => (cam.iso ? [(dx + dy) * cam.zoom, (dy - dx) * cam.zoom / 2] : [dx * cam.zoom, dy * cam.zoom]);
+const unproject = (u, v) => (cam.iso ? [(u - 2 * v) / 2 / cam.zoom, (u + 2 * v) / 2 / cam.zoom] : [u / cam.zoom, v / cam.zoom]);
 const toScreen = (mx, my) => { const [u, v] = project(mx - cam.x, my - cam.y); return [u + vw / 2, v + vh / 2]; };
 const toMap = (sx, sy) => { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); return [cam.x + dx, cam.y + dy]; };
 /** Move the view so that map point (mx, my) is under screen point (sx, sy). */
@@ -349,14 +350,14 @@ function drawBuildings(districts, s, ox, oy) {
       if (!sp) continue;
       let b = boxes[boxCount];
       if (!b) b = boxes[boxCount] = new Array(5);
-      b[0] = mx + my + side; b[1] = sp; b[2] = side; b[3] = mx; b[4] = my;
+      b[0] = my - mx; b[1] = sp; b[2] = side; b[3] = mx; b[4] = my;
       boxCount++;
     }
   }
   const list = boxes.slice(0, boxCount).sort((a, b) => a[0] - b[0]); // far to near
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (const [, sp, side, mx, my] of list) {
-    ctx.drawImage(sp.canvas, ox + (mx - my - side) * s, oy + ((mx + my) / 2 - sp.top) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
+    ctx.drawImage(sp.canvas, ox + (mx + my) * s, oy + ((my - mx) / 2 - sp.top - side / 2) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
   }
 }
 
@@ -375,10 +376,10 @@ function render(now) {
   let ox = Math.round(view.width / 2 - cam.x * s), oy = Math.round(view.height / 2 - cam.y * s);
   if (now < shakeUntil) { ox += Math.round((Math.random() - 0.5) * 12 * dpr); oy += Math.round((Math.random() - 0.5) * 12 * dpr); }
   if (cam.iso) {
-    ox = view.width / 2 - (cam.x - cam.y) * s + (ox - Math.round(view.width / 2 - cam.x * s));
-    oy = view.height / 2 - (cam.x + cam.y) * s / 2 + (oy - Math.round(view.height / 2 - cam.y * s));
+    ox = view.width / 2 - (cam.x + cam.y) * s + (ox - Math.round(view.width / 2 - cam.x * s));
+    oy = view.height / 2 - (cam.y - cam.x) * s / 2 + (oy - Math.round(view.height / 2 - cam.y * s));
   }
-  const mapTransform = () => { if (cam.iso) ctx.setTransform(s, s / 2, -s, s / 2, ox, oy); else ctx.setTransform(s, 0, 0, s, ox, oy); };
+  const mapTransform = () => { if (cam.iso) ctx.setTransform(s, -s / 2, s, s / 2, ox, oy); else ctx.setTransform(s, 0, 0, s, ox, oy); };
   mapTransform();
   const small = cam.zoom < 0.5, blink = Math.floor(now / 500) % 2 === 0;
   // the districts the view touches: the box around the view's four corners on the map
@@ -410,7 +411,7 @@ function render(now) {
   // words stand upright whatever the ground does: drawn in screen pixels at a map point
   const words = (text, mx, my, offX, offY, fill, back) => {
     const [sx, sy] = toScreen(mx, my);
-    ctx.setTransform(dpr, 0, 0, dpr, ox - (cam.iso ? view.width / 2 - (cam.x - cam.y) * s : Math.round(view.width / 2 - cam.x * s)), oy - (cam.iso ? view.height / 2 - (cam.x + cam.y) * s / 2 : Math.round(view.height / 2 - cam.y * s)));
+    ctx.setTransform(dpr, 0, 0, dpr, ox - (cam.iso ? view.width / 2 - (cam.x + cam.y) * s : Math.round(view.width / 2 - cam.x * s)), oy - (cam.iso ? view.height / 2 - (cam.y - cam.x) * s / 2 : Math.round(view.height / 2 - cam.y * s)));
     if (back) { ctx.fillStyle = back; ctx.fillRect(sx + offX - 4, sy + offY - 14, ctx.measureText(text).width + 8, 15); }
     ctx.fillStyle = fill; ctx.fillText(text, sx + offX, sy + offY);
     mapTransform();
@@ -428,7 +429,7 @@ function render(now) {
     ctx.font = "600 13px system-ui, sans-serif";
     ctx.textBaseline = "top";
     for (let dy = dy0; dy <= dy1; dy++) for (let dx = dx0; dx <= dx1; dx++) {
-      const label = distName(dy * sim.gw + dx), ax = cam.iso ? -8 : 5, ay = cam.iso ? 8 : 4; // under the corner of the diamond
+      const label = distName(dy * sim.gw + dx), ax = cam.iso ? 14 : 5, ay = cam.iso ? -6 : 4; // inside the corner of the diamond
       words(label, dx * DPW, dy * DPH, ax + 1, ay + 1, "#000a");
       words(label, dx * DPW, dy * DPH, ax, ay, "#fffc");
     }
