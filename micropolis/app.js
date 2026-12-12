@@ -38,10 +38,6 @@ const CITIES = ["about", "badnews", "bluebird", "bruce", "deadwood", "finnigan",
 const SCENARIOS = [["dullsville", "Dullsville 1900: boredom"], ["san_francisco", "San Francisco 1906: earthquake"],
   ["hamburg", "Hamburg 1944: bombing"], ["bern", "Bern 1965: traffic"], ["tokyo", "Tokyo 1957: monster"],
   ["detroit", "Detroit 1972: crime"], ["boston", "Boston 2010: meltdown"], ["rio_de_janeiro", "Rio 2047: flooding"]];
-const TOOL_SOUNDS = { [TOOL.BULLDOZER]: "bulldozer", [TOOL.ROAD]: "road", [TOOL.RAILROAD]: "rail", [TOOL.WIRE]: "wire",
-  [TOOL.PARK]: "park", [TOOL.RESIDENTIAL]: "zone", [TOOL.COMMERCIAL]: "zone", [TOOL.INDUSTRIAL]: "zone",
-  [TOOL.POLICESTATION]: "police", [TOOL.FIRESTATION]: "fire", [TOOL.COALPOWER]: "coal", [TOOL.NUCLEARPOWER]: "coal",
-  [TOOL.STADIUM]: "stadium", [TOOL.SEAPORT]: "seaport", [TOOL.AIRPORT]: "airport" };
 const CLASSES = ["Village", "Town", "City", "Capital", "Metropolis", "Megalopolis"];
 const PROBLEMS = ["Crime", "Pollution", "Housing costs", "Taxes", "Traffic", "Unemployment", "Fires"];
 const LEVELS = ["Easy", "Medium", "Hard"];
@@ -185,6 +181,7 @@ const toMap = (sx, sy) => { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2)
 /** Move the view so that map point (mx, my) is under screen point (sx, sy). */
 function camPut(mx, my, sx, sy) { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); cam.x = mx - dx; cam.y = my - dy; }
 function setIso(on) {
+  const follow = byKeys && handSeen();
   cam.iso = !!on;
   const box = document.getElementById("isoBox");
   if (box) box.checked = cam.iso;
@@ -193,6 +190,7 @@ function setIso(on) {
   try { localStorage.setItem("mt-iso", cam.iso ? "1" : "0"); } catch { /* no storage */ }
   cam.zoom = Math.max(minZoom(), cam.zoom);
   clampCam();
+  if (follow) followPointer(); // the keys' pointer stays in view
 }
 const ZOOMS = [0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 // far enough out to see all of it; at an angle the map is twice as wide on the screen
@@ -912,10 +910,18 @@ function render(now) {
     ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
     words(p.name || "Player " + id, rx * TILE, ry * TILE, 3, -1, "#111", colorOf(id));
   }
-  if (hand.over && tool !== PAN) {
+  if (hand.over && (tool !== PAN || byKeys)) {
     const [rx, ry, n] = toolRect(tool, hand.tx, hand.ty);
+    const bad = spansBorder(rx, ry, n) || now - refusedAt < 400;
+    if (byKeys) { // nothing else on the screen says where the keys' pointer is: a dark edge round it, and a ring when it is tiny
+      ctx.lineWidth = lw * 3; ctx.strokeStyle = "#000b";
+      ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
+      if (n * TILE * cam.zoom < 14) {
+        const ring = () => { ctx.beginPath(); ctx.arc((rx + n / 2) * TILE, (ry + n / 2) * TILE, 14 / cam.zoom, 0, 7); ctx.stroke(); };
+        ring(); ctx.lineWidth = lw; ctx.strokeStyle = "#fff"; ring();
+      }
+    }
     ctx.lineWidth = lw;
-    const bad = spansBorder(rx, ry, n);
     ctx.strokeStyle = bad ? "#ff5a4d" : room ? colorOf(room.selfId) : "#fff";
     ctx.fillStyle = bad ? "#ff5a4d44" : "#ffffff22";
     ctx.fillRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
@@ -1026,6 +1032,7 @@ mini.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType ===
 // ---------------------------------------------------------------- tools and the hand
 
 let tool = PAN;
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 // Letters that pick tools (the user's choice of them, 2026-12-12); a letter with two takes the other on a second press.
 const TOOL_KEYS = {
   b: [TOOL.BULLDOZER], q: [TOOL.QUERY], r: [TOOL.ROAD], e: [TOOL.WIRE], t: [TOOL.RAILROAD],
@@ -1034,6 +1041,8 @@ const TOOL_KEYS = {
 };
 const HOLD_MS = 350;
 let beforeDozer = PAN, dozerDown = 0;
+let byKeys = false;   // the arrow keys, not the mouse, moved the pointer last
+let refusedAt = -1e9; // when the city last refused what I tried to build: the outline turns red for a moment
 const hand = { over: false, tx: 0, ty: 0, sentAt: 0, sx: -1, sy: -1, stool: -2, son: false };
 const toolsEl = $("tools");
 for (const [id, icon, label] of TOOLS) {
@@ -1044,7 +1053,7 @@ for (const [id, icon, label] of TOOLS) {
   b.title = label + cost + (key ? " (" + key.toUpperCase() + ")" : id === PAN ? " (Esc)" : "");
   if (icon) { const im = document.createElement("img"); im.src = `img/tool_${icon}.png`; im.alt = label; b.append(im); }
   else { b.textContent = "✋"; b.className = "hand"; }
-  b.addEventListener("click", () => setTool(id));
+  b.addEventListener("click", () => { setTool(id); view.focus(); }); // the keys go back to the map
   toolsEl.append(b);
 }
 // under the tools: the angled view, a box to tick (the same as the V key)
@@ -1056,12 +1065,31 @@ for (const [id, icon, label] of TOOLS) {
   label.append(box, " Isometric");
   toolsEl.append(label);
 }
+// The tools by keys: Enter or Space with the hand comes here (below); arrows go from button to button,
+// Enter or Space picks, Esc goes back to the map with the tool as it was.
+toolsEl.addEventListener("keydown", (e) => {
+  const at = e.target.closest("button"), dir = ARROWS[e.key];
+  if (!at || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); view.focus(); return; }
+  if (!dir) return;
+  e.stopPropagation(); e.preventDefault();
+  const mid = (b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const [x, y] = mid(at);
+  let best = null, least = Infinity;
+  for (const b of toolsEl.querySelectorAll("button")) {
+    const [bx, by] = mid(b), along = (bx - x) * dir[0] + (by - y) * dir[1], aside = Math.abs((bx - x) * dir[1]) + Math.abs((by - y) * dir[0]);
+    if (along > 4 && along >= aside && along + 2 * aside < least) { best = b; least = along + 2 * aside; }
+  }
+  if (best) best.focus();
+});
+const toolText = (id) => TOOLS.find((x) => x[0] === id)[2] + (id >= 0 && TOOL_COST[id] ? " · $" + TOOL_COST[id] : "");
+toolsEl.addEventListener("focusin", (e) => { if (e.target.dataset.tool) $("toolInfo").textContent = toolText(+e.target.dataset.tool); });
+toolsEl.addEventListener("focusout", () => { $("toolInfo").textContent = toolText(tool); });
 function setTool(id) {
   tool = id;
   for (const b of toolsEl.children) b.classList.toggle("on", +b.dataset.tool === id);
   view.classList.toggle("pan", id === PAN);
-  const t = TOOLS.find((x) => x[0] === id);
-  $("toolInfo").textContent = t[2] + (id >= 0 && TOOL_COST[id] ? " · $" + TOOL_COST[id] : "");
+  $("toolInfo").textContent = toolText(id);
   $("zone").hidden = true;
 }
 setTool(PAN);
@@ -1076,16 +1104,17 @@ const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < sim.tilesW && ty < sim.tile
 
 function useTool(tx, ty, first, from) {
   if (!onMap(tx, ty) || !session.had) return;
-  if (tool === TOOL.QUERY) { if (first) { playSound("query"); queryAt = { tx, ty }; sim.query(tx, ty); } return; }
-  if (first) playSound(TOOL_SOUNDS[tool] || "build");
+  if (tool === TOOL.QUERY) { if (first) { queryAt = { tx, ty }; sim.query(tx, ty); } return; }
   if (first) session.submit(["t", tool, tx, ty, tx, ty, 1]);
   else session.submit(["t", tool, from[0], from[1], tx, ty, 0]);
 }
+const drawsLines = () => TOOL_SIZE[tool] === 1 && tool !== TOOL.QUERY; // held down and moved, it goes on building
 let queryAt = null;
 
 view.addEventListener("pointerdown", (e) => {
   view.focus();
   const [sx, sy] = local(e);
+  setByKeys(false);
   pointers.set(e.pointerId, { x: sx, y: sy });
   try { view.setPointerCapture(e.pointerId); } catch { /* gone */ }
   $("zone").hidden = true;
@@ -1105,7 +1134,7 @@ view.addEventListener("pointerdown", (e) => {
   } else if (e.button === 0) {
     const [tx, ty] = tileAt(sx, sy);
     hand.over = true; hand.tx = tx; hand.ty = ty;
-    drag = { kind: "tool", last: [tx, ty], line: TOOL_SIZE[tool] === 1 && tool !== TOOL.QUERY };
+    drag = { kind: "tool", last: [tx, ty], line: drawsLines() };
     useTool(tx, ty, true);
   }
 });
@@ -1113,6 +1142,12 @@ view.addEventListener("pointermove", (e) => {
   const [sx, sy] = local(e);
   const p = pointers.get(e.pointerId);
   if (p) { p.x = sx; p.y = sy; }
+  if (byKeys) { // a nudge of the mouse does not take the pointer from the keys, a real move does
+    mouseRest = mouseRest || [sx, sy];
+    if (Math.hypot(sx - mouseRest[0], sy - mouseRest[1]) < 10) return;
+    setByKeys(false);
+  }
+  mouseAt = [sx, sy];
   if (pinch && pointers.size >= 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
@@ -1140,7 +1175,7 @@ function pointerEnd(e) {
 }
 view.addEventListener("pointerup", pointerEnd);
 view.addEventListener("pointercancel", pointerEnd);
-view.addEventListener("pointerleave", () => { if (!drag) hand.over = false; });
+view.addEventListener("pointerleave", () => { mouseAt = null; if (byKeys) mouseRest = null; else if (!drag) hand.over = false; });
 view.addEventListener("contextmenu", (e) => e.preventDefault());
 view.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -1149,14 +1184,100 @@ view.addEventListener("wheel", (e) => {
   else zoomStep(e.deltaY < 0 ? 1 : -1, sx, sy);
 }, { passive: false });
 
+// The pointer by keys, for those who would rather not use a mouse: the arrows move it a tile at a time and the
+// view follows; with Shift they scroll the map and the pointer goes along, staying where it is on the screen (the
+// user, 2026-12-12: "shift arrow should scroll the map also dragging the cursor"). Space or Enter uses the tool there, and held down while the pointer moves
+// draws roads, rails and lines. With the hand, Space or Enter goes to the tools to pick one.
+const STEP_WAIT = 260, STEP_MS = 70, SCROLL = 900; // ms, ms, screen pixels a second (as WASD)
+const arrows = new Set();
+let mouseAt = null, mouseRest = null, stepAt = 0, shift = false, scrolled = 0;
+let dropKey = "", dropPicks = false; // the key held down to build; whether letting it go opens the tools
+function setByKeys(on) {
+  if (on === byKeys) return;
+  byKeys = on;
+  if (on) mouseRest = mouseAt; else dropKey = "";
+  view.classList.toggle("keys", on);
+}
+const handAt = () => toScreen(hand.tx * TILE + TILE / 2, hand.ty * TILE + TILE / 2);
+function handSeen() {
+  const [sx, sy] = handAt();
+  return hand.over && onMap(hand.tx, hand.ty) && sx >= 0 && sy >= 0 && sx <= vw && sy <= vh;
+}
+/** The keys take the pointer. False if it was nowhere to be seen: it is now in the middle of the view. */
+function takePointer() {
+  if (document.activeElement !== view) view.focus();
+  setByKeys(true);
+  if (handSeen()) return true;
+  const [tx, ty] = tileAt(vw / 2, vh / 2);
+  hand.over = true; dropKey = "";
+  hand.tx = Math.min(sim.tilesW - 1, Math.max(0, tx)); hand.ty = Math.min(sim.tilesH - 1, Math.max(0, ty));
+  return false;
+}
+function movePointer(dx, dy, scroll) {
+  const from = [hand.tx, hand.ty];
+  hand.tx = Math.min(sim.tilesW - 1, Math.max(0, hand.tx + dx)); hand.ty = Math.min(sim.tilesH - 1, Math.max(0, hand.ty + dy));
+  if (hand.tx === from[0] && hand.ty === from[1]) return;
+  $("zone").hidden = true;
+  if (scroll) { cam.x += (hand.tx - from[0]) * TILE; cam.y += (hand.ty - from[1]) * TILE; clampCam(); } // at the map's edge the view stops and the pointer goes on
+  if (dropKey && drawsLines()) useTool(hand.tx, hand.ty, false, from);
+  followPointer();
+}
+/** Scroll the view when the keys' pointer comes near its edge. */
+function followPointer() {
+  const [sx, sy] = handAt(), m = Math.min(120, vw / 5, vh / 5);
+  const u = Math.min(0, sx - m) + Math.max(0, sx - (vw - m)), w = Math.min(0, sy - m) + Math.max(0, sy - (vh - m));
+  if (!u && !w) return;
+  const [dx, dy] = unproject(u, w);
+  cam.x += dx; cam.y += dy;
+  clampCam();
+}
+function keyStep(now, dt) { // arrows held down
+  if (!arrows.size || !byKeys) return;
+  let n;
+  if (shift) { // every frame, so that the map glides; whole tiles, the rest kept for the next frame
+    scrolled += SCROLL * dt / 1000 / (TILE * cam.zoom);
+    n = Math.floor(scrolled); scrolled -= n;
+    if (!n) return;
+  } else {
+    if (now < stepAt) return;
+    stepAt = now + STEP_MS;
+    n = Math.max(1, Math.round(1 / cam.zoom)); // far out, tiles are small: more of them
+  }
+  for (const k of arrows) movePointer(ARROWS[k][0] * n, ARROWS[k][1] * n, shift); // one way, then the other: a line drawn has no gaps
+}
+function keyZoom(dir) { // about the pointer, if the keys have it
+  if (!byKeys) { zoomStep(dir); return; }
+  takePointer();
+  zoomStep(dir, ...handAt());
+  followPointer();
+}
+
 const keys = new Set();
 addEventListener("keydown", (e) => {
+  shift = e.shiftKey;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"].includes(k)) { keys.add(k); e.preventDefault(); }
-  else if (k === "+" || k === "=") zoomStep(1);
-  else if (k === "-") zoomStep(-1);
+  if (["a", "d", "w", "s"].includes(k)) { keys.add(k); e.preventDefault(); }
+  else if (ARROWS[k]) {
+    e.preventDefault();
+    if (arrows.has(k) || drag) return;
+    if (!arrows.size) stepAt = performance.now() + STEP_WAIT;
+    arrows.add(k); scrolled = 0;
+    // the same way on the map in both views: at an angle, up is up and to the left, the way the streets run
+    if (takePointer()) movePointer(ARROWS[k][0], ARROWS[k][1], shift);
+  }
+  else if (k === " " || k === "Enter") {
+    if (e.target instanceof Element && e.target.closest("button, a")) return; // it presses that
+    e.preventDefault();
+    if (e.repeat || dropKey || drag) return;
+    if (tool === PAN) { dropKey = k; dropPicks = true; return; }
+    if (!takePointer()) return; // first show where it would go
+    dropKey = k; dropPicks = false;
+    useTool(hand.tx, hand.ty, true);
+  }
+  else if (k === "+" || k === "=") keyZoom(1);
+  else if (k === "-") keyZoom(-1);
   else if (k === "Escape") setTool(PAN);
   else if (k === "v") setIso(!cam.iso); // the view: the ground flat on, or at an angle
   else if (TOOL_KEYS[k] && !e.repeat) {
@@ -1164,6 +1285,7 @@ addEventListener("keydown", (e) => {
     const list = TOOL_KEYS[k], at = list.indexOf(tool);
     if (k === "b") { beforeDozer = tool === TOOL.BULLDOZER ? beforeDozer : tool; dozerDown = performance.now(); }
     setTool(list[(at + 1) % list.length]);
+    if (document.activeElement !== view) view.focus(); // Space and Enter are the tool's now, not the last button's
   }
   else if (k === "l") { setSky(SKIES[(SKIES.indexOf(skyMode) + 1) % SKIES.length]); banner("Light: " + SKY_NAMES[skyMode], 2500); }
   else if (k === "k") { setWeather(WEATHERS[(WEATHERS.indexOf(weatherMode) + 1) % WEATHERS.length]); banner("Weather: " + WEATHER_NAMES[weatherMode], 2500); }
@@ -1173,20 +1295,25 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  keys.delete(k);
+  keys.delete(k); arrows.delete(k); shift = e.shiftKey;
+  if (k === dropKey) {
+    dropKey = "";
+    // on letting go, so that the same press does not also press the button
+    if (dropPicks && tool === PAN && !document.querySelector("dialog[open]")) toolsEl.querySelector('[data-tool="' + TOOL.ROAD + '"]').focus();
+  }
   // B held down while clicking is the bulldozer for just that long: let go and the tool from before is back. A tap keeps it.
   if (k === "b" && dozerDown && tool === TOOL.BULLDOZER && performance.now() - dozerDown > HOLD_MS) setTool(beforeDozer);
   if (k === "b") dozerDown = 0;
 });
-addEventListener("blur", () => { keys.clear(); dozerDown = 0; });
+addEventListener("blur", () => { keys.clear(); arrows.clear(); dropKey = ""; shift = false; dozerDown = 0; });
 function keyPan(dt) {
   if (!keys.size) return;
   const v = 900 * dt / 1000; // screen pixels: the keys move the view the way they point
   let u = 0, w = 0;
-  if (keys.has("ArrowLeft") || keys.has("a")) u -= v;
-  if (keys.has("ArrowRight") || keys.has("d")) u += v;
-  if (keys.has("ArrowUp") || keys.has("w")) w -= v;
-  if (keys.has("ArrowDown") || keys.has("s")) w += v;
+  if (keys.has("a")) u -= v;
+  if (keys.has("d")) u += v;
+  if (keys.has("w")) w -= v;
+  if (keys.has("s")) w += v;
   const [dx, dy] = unproject(u, w);
   cam.x += dx; cam.y += dy;
   clampCam();
@@ -1215,7 +1342,7 @@ $("ticker").addEventListener("click", () => { const a = $("ticker").dataset.at; 
 
 const sounds = new Map();
 function playSound(name) {
-  if (!soundOn || !/^[A-Za-z-]+$/.test(name)) return;
+  if (!soundOn || !/^[A-Za-z]+$/.test(name)) return; // the bulldozer's "Explosion-High" and "-Low" have no file: silent, as they always were
   const now = performance.now();
   let s = sounds.get(name);
   if (!s) { s = { audio: new Audio("sounds/" + name + ".mp3"), at: 0 }; sounds.set(name, s); }
@@ -1244,7 +1371,10 @@ function onSimEvent(kind, a, b, c, d, text, actor, dist) {
     }
     case EV.SOUND: {
       const [channel, name] = text.split("/");
-      if (channel === "interface" ? mine : dist === sim.focus) playSound(name); // the city's noise: the district in view
+      // Only the city itself is heard (the district in view). The tools say nothing, and neither does a refusal
+      // ("uh-uh", "sorry"): the outline turns red and the news says why.
+      if (channel === "interface") { if (mine) refusedAt = performance.now(); }
+      else if (dist === sim.focus) playSound(name);
       break;
     }
     case EV.ZONE: {
@@ -1707,6 +1837,7 @@ let lastFrame = performance.now(), lastSlow = 0, lastSave = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   keyPan(Math.min(100, now - lastFrame));
+  keyStep(now, Math.min(100, now - lastFrame));
   lastFrame = now;
   render(now);
   sendHand(now);
@@ -1755,6 +1886,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { get tool() { return tool; }, light, setSky, setWeather, setNormals(on) { showNormals = !!on; }, normalsOf(t, n) { const H = shapeOf(t, n), side = n * TILE, first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE; for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4); } } const m = sprite(art, H, side, SPRITE_SCALE, !exactArt); return { width: m.width, height: m.height, colour: m.data, normal: m.normal, windows: m.glow }; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { get tool() { return tool; }, get byKeys() { return byKeys; }, hand, sounds, light, setSky, setWeather, setNormals(on) { showNormals = !!on; }, normalsOf(t, n) { const H = shapeOf(t, n), side = n * TILE, first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE; for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4); } } const m = sprite(art, H, side, SPRITE_SCALE, !exactArt); return { width: m.width, height: m.height, colour: m.data, normal: m.normal, windows: m.glow }; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
