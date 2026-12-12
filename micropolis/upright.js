@@ -169,15 +169,18 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  * @param {Array|{shapes: Array}} model one building's shapes (or the building as the modeller copies it out)
  * @returns {Uint8Array} as heights() gives, and with it by ground position G (wall heights),
  *   lift (the roof above the wall) and from (the roof's pixel in the picture)
+ * @param {number} phase 0 to 3: where the shapes that move up and down (bob) are in their stroke
  */
-export function modelHeights(model, side, maxZ = 60) {
+const BOB = [0, 0.5, 1, 0.5]; // a moving shape's rise through its four phases
+export function modelHeights(model, side, maxZ = 60, phase = 0) {
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
   const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
   const shapes = (Array.isArray(model) ? model : model.shapes || []).slice(0, 64);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = x + 0.5, v = y + 0.5;
     let wall = 0, up = 0, start = 0, under = 0;
-    for (const s of shapes) {
+    for (let k = 0; k < shapes.length; k++) {
+      const s = shapes[k];
       let e; // 0 at the shape's edge .. 1 at its middle (ridge), or -1 outside it
       if (s.type === "cyl") {
         const q = Math.hypot(u - s.cx, v - s.cy) / Math.max(0.5, s.r);
@@ -190,7 +193,7 @@ export function modelHeights(model, side, maxZ = 60) {
         else if (s.roof === "gable-ns") e = ex / (w / 2);
         else { e = Math.min(1, Math.min(ex, ey) / (Math.min(w, d) / 2)); if (s.roof === "dome") e = Math.sqrt(1 - (1 - e) * (1 - e)); }
       }
-      const top = Math.max(0, (+s.base || 0) + (+s.height || 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
+      const top = Math.max(0, (+s.base || 0) + (+s.height || 0) + (s.bob ? Math.round(s.bob * BOB[(phase + k) & 3]) : 0)), r = s.roof && s.roof !== "flat" ? Math.max(0, +s.roofRise || 0) * Math.min(1, e) : 0;
       if (top + r > wall + up) { under = Math.max(under, wall + up); wall = top; up = r; start = Math.max(0, +s.base || 0); }
       else under = Math.max(under, top + r);
     }

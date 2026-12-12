@@ -296,8 +296,11 @@ const BUILDING_NOTES = {
   634: { gable: true },                     // a warehouse with a symmetric roof
 };
 const shapes = new Map(); // centre tile -> heights of its roofs (at most one per kind of building: under 200)
-function shapeOf(t, n) {
-  let H = shapes.get(t);
+// Machinery that moves (a model's shapes with bob): four pictures of it, shown in turn.
+const MOVING = new Set(Object.keys(MODELS).filter((t) => MODELS[t].some((s) => s.bob)).map(Number));
+const strokeNow = () => Math.floor(performance.now() / 300) & 3;
+function shapeOf(t, n, phase = 0) {
+  let H = shapes.get(t + phase * 4096);
   if (H) return H;
   const side = n * TILE, C = new Int32Array(side * side), first = n === 1 ? t : t - n - 1;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
@@ -307,7 +310,7 @@ function shapeOf(t, n) {
       C[(r * TILE + y) * side + c * TILE + x] = (sheet[o] << 16) | (sheet[o + 1] << 8) | sheet[o + 2];
     }
   }
-  if (MODELS[t]) { H = modelHeights(MODELS[t], side); shapes.set(t, H); return H; } // modelled by hand: see models.js
+  if (MODELS[t]) { H = modelHeights(MODELS[t], side, undefined, phase); shapes.set(t + phase * 4096, H); return H; } // modelled by hand: see models.js
   H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined, BUILDING_NOTES[t]); // the big flat places are mostly paving
   shapes.set(t, H);
   return H;
@@ -322,12 +325,13 @@ const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
 const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
 
 function boxSprite(p, t, cx, cy, n) {
-  let key = exactArt ? "x" : "";
+  const phase = MOVING.has(t) ? strokeNow() : 0;
+  let key = (exactArt ? "x" : "") + phase + ":";
   for (let x = cx; x < cx + n; x++) for (let y = cy; y < cy + n; y++) key += p.drawn[x * WORLD_H + y] + ",";
   let sp = boxSprites.get(key);
   if (sp !== undefined) return sp;
   if (boxSprites.size >= MAX_BOX_SPRITES) { for (const c of boxSprites.values()) if (c) c.canvas.width = c.canvas.height = 0; boxSprites.clear(); }
-  const side = n * TILE, H = shapeOf(t, n);
+  const side = n * TILE, H = shapeOf(t, n, phase);
   sp = null;
   if (H.some((z) => z > 0)) {
     const art = new Uint8ClampedArray(side * side * 4); // the footprint as it is drawn now, from the tile sheet
