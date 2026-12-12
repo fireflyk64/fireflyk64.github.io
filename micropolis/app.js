@@ -186,6 +186,10 @@ const toMap = (sx, sy) => { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2)
 function camPut(mx, my, sx, sy) { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); cam.x = mx - dx; cam.y = my - dy; }
 function setIso(on) {
   cam.iso = !!on;
+  const box = document.getElementById("isoBox");
+  if (box) box.checked = cam.iso;
+  const sky = document.getElementById("skyTop");
+  if (sky) sky.hidden = !cam.iso; // the sky is the angled view's
   try { localStorage.setItem("mt-iso", cam.iso ? "1" : "0"); } catch { /* no storage */ }
   cam.zoom = Math.max(minZoom(), cam.zoom);
   clampCam();
@@ -446,8 +450,8 @@ function hull(pts) {
   return lo.concat(hi);
 }
 const groundTint = () => "rgb(" + light.ground.map((v) => Math.round(v * 255)).join(",") + ")";
-function setSky(mode) { skyMode = mode; store.set("mt-sky", mode); if ($("sky")) $("sky").value = mode; }
-function setWeather(mode) { weatherMode = mode; store.set("mt-weather", mode); if ($("weather")) $("weather").value = mode; }
+function setSky(mode) { skyMode = mode; store.set("mt-sky", mode); for (const id of ["sky", "skyPick"]) if ($(id)) $(id).value = mode; }
+function setWeather(mode) { weatherMode = mode; store.set("mt-weather", mode); for (const id of ["weather", "weatherPick"]) if ($(id)) $(id).value = mode; }
 /** Rain, snow, fog and the shadows of clouds: over the picture, in screen pixels. */
 function drawWeather(now) {
   if (!light.on || showNormals) return;
@@ -1042,6 +1046,15 @@ for (const [id, icon, label] of TOOLS) {
   b.addEventListener("click", () => setTool(id));
   toolsEl.append(b);
 }
+// under the tools: the angled view, a box to tick (the same as the V key)
+{
+  const label = document.createElement("label"), box = document.createElement("input");
+  label.className = "iso"; label.title = "The angled view: buildings stand up, with light and weather (V)";
+  box.type = "checkbox"; box.id = "isoBox"; box.checked = cam.iso;
+  box.addEventListener("change", () => { setIso(box.checked); box.blur(); });
+  label.append(box, " Isometric");
+  toolsEl.append(label);
+}
 function setTool(id) {
   tool = id;
   for (const b of toolsEl.children) b.classList.toggle("on", +b.dataset.tool === id);
@@ -1479,7 +1492,10 @@ $("optionsBtn").addEventListener("click", () => {
 });
 $("autoBulldoze").addEventListener("change", () => session.submit(["opt", 1, $("autoBulldoze").checked ? 1 : 0]));
 $("disasters").addEventListener("change", () => session.submit(["opt", 2, $("disasters").checked ? 1 : 0]));
-$("sky").value = skyMode; $("weather").value = weatherMode;
+$("sky").value = skyMode; $("weather").value = weatherMode; $("skyPick").value = skyMode; $("weatherPick").value = weatherMode;
+$("skyPick").addEventListener("change", () => { setSky($("skyPick").value); $("skyPick").blur(); });   // back to the map: the keys work again
+$("weatherPick").addEventListener("change", () => { setWeather($("weatherPick").value); $("weatherPick").blur(); });
+$("skyTop").hidden = !cam.iso;
 $("sky").addEventListener("change", () => setSky($("sky").value));
 $("weather").addEventListener("change", () => setWeather($("weather").value));
 $("sound").addEventListener("change", () => { soundOn = $("sound").checked; store.set("mt-sound", soundOn ? "1" : "0"); });

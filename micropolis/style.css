@@ -31,6 +31,8 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--dim); }
 #rci b { position: absolute; left: 0; right: 0; top: 50%; height: 0; }
 #rci .r b { background: var(--r); } #rci .c b { background: var(--c); } #rci .i b { background: var(--i); }
 #speed { display: inline-flex; }
+#skyTop { display: inline-flex; gap: 4px; } #skyTop[hidden] { display: none; }
+#skyTop select { font-size: 12px; padding: 3px 4px; max-width: 132px; }
 #speed button { border-radius: 0; padding: 4px 7px; margin-left: -1px; font-size: 11px; letter-spacing: -2px; min-width: 30px; }
 #speed button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; letter-spacing: 0; }
 #speed button:last-child { border-radius: 0 6px 6px 0; letter-spacing: 0; }
@@ -42,6 +44,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #tools button { padding: 2px; aspect-ratio: 1; display: grid; place-items: center; background: var(--panel2); position: relative; }
 #tools button img { width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
 #tools button.hand { font-size: 22px; grid-column: span 2; aspect-ratio: auto; padding: 4px; }
+#tools label.iso { grid-column: span 2; display: flex; gap: 5px; align-items: center; justify-content: center; font-size: 12px; padding: 6px 0; color: var(--dim); cursor: pointer; white-space: nowrap; }
 #tools button.on { outline: 2px solid var(--accent); outline-offset: -1px; background: #2f4a3a; }
 #stage { flex: 1; position: relative; min-width: 0; background: #0b0e10; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: crosshair; image-rendering: pixelated; }
