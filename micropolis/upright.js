@@ -93,7 +93,7 @@ export function heights(C, side, maxZ = MAX_Z) {
     for (let k = 2; k <= MAX_Z; k++) { const c = count[k - 1] + count[k] + count[k + 1]; if (c > best) { best = c; z = k; } }
     if (best < runs.length * 0.3) z = runs[runs.length >> 2];
     z = Math.min(z, maxZ, Math.round(4 * Math.sqrt(n)) + 2); // no needles: a small roof is not on a tall tower
-    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1, n });
+    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1, n, colour });
   }
   // One roof is often drawn in several patches (a lighter half, a darker stair head), each measured
   // a little differently. Patches that touch and are within a few pixels of each other in height
@@ -112,7 +112,32 @@ export function heights(C, side, maxZ = MAX_Z) {
   const zs = found.map((f, k) => biggest.get(top(k)).z);
   found.forEach((f, k) => { f.z = zs[k]; });
   found.sort((a, b) => a.z - b.z); // where patches overlap, the taller one has it
-  for (const f of found) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (f.mask[i]) H[i] = f.z; }
+  // A roof the picture shows with a bite out of it, where the bite is a taller part of the building
+  // standing in front (its roof, or its wall on the way down), is a whole roof seen partly: the
+  // hidden corner is put back, in the roof's own colour. A bite with ground in it stays a bite.
+  const paint = new Int32Array(side * side).fill(-1);
+  const cover = found.map((f) => {
+    const c = new Uint8Array(side * side);
+    for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) {
+      if (!f.mask[y * side + x]) continue;
+      for (let t = 0; t <= f.z; t++) { const qx = x - t, qy = y + t; if (qx < 0 || qy >= side) break; c[qy * side + qx] = 1; }
+    }
+    return c;
+  });
+  const hidden = found.map(() => []);
+  found.forEach((f, k) => {
+    for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) {
+      const i = y * side + x;
+      if (f.mask[i]) continue;
+      for (let j = k + 1; j < found.length; j++) if (found[j].z > f.z && cover[j][i]) { hidden[k].push(i); break; }
+    }
+  });
+  found.forEach((f, k) => { for (const i of hidden[k]) f.mask[i] = 2; });
+  for (const f of found) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) {
+    const i = y * side + x;
+    if (f.mask[i]) { H[i] = f.z; paint[i] = f.mask[i] === 2 ? f.colour : -1; }
+  }
+  H.paint = paint;
   return H;
 }
 
@@ -133,8 +158,8 @@ export function sprite(art, H, side, K, enhanced = true) {
   for (let i = 0; i < H.length; i++) if (H[i] > zmax) zmax = H[i];
   const top = zmax * RISE * K, W = 2 * side * K, Hpx = top + side * K + K;
   const data = new Uint8ClampedArray(W * Hpx * 4);
-  const C = new Int32Array(side * side);
-  for (let i = 0; i < side * side; i++) C[i] = rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
+  const C = new Int32Array(side * side), paint = H.paint;
+  for (let i = 0; i < side * side; i++) C[i] = paint && paint[i] >= 0 ? paint[i] : rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
   // the ground: the flat picture with the building taken off it
   const covered = new Uint8Array(side * side);
   let dirt = 0, grass = 0;
@@ -187,7 +212,7 @@ export function sprite(art, H, side, K, enhanced = true) {
   for (const [z, m] of usual) {
     let b = 0, a = 0, base = -1, glass = -1;
     for (const [c, k] of m) { if (k > b) { a = b; glass = base; b = k; base = c; } else if (k > a) { a = k; glass = c; } }
-    if (base >= 0) usualWall.set(z, [base, a >= b * 0.15 ? glass : -1]);
+    if (base >= 0) usualWall.set(z, [base, a >= b * 0.04 ? glass : -1]);
   }
   for (let d = 1 - side; d <= side - 1; d++) for (let x = Math.max(0, -d); x <= Math.min(side - 1, side - 1 - d); x++) {
     const y = x + d, g = y * side + x, z = G[g];
