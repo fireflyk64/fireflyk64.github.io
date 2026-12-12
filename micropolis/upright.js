@@ -246,7 +246,8 @@ export function modelHeights(model, side, maxZ = 60, opt = {}) {
  *   the wall's pixels is stretched to three. Enhanced: across the wall everything stays as drawn (which
  *   columns are plain, which have windows, the light and dark sides of a round tower); up the wall the
  *   storeys are drawn afresh at their real size, in the wall's own two colours.
- * @returns {{data: Uint8ClampedArray, width: number, height: number, top: number}} RGBA; the
+ * @returns {{data: Uint8ClampedArray, normal: Uint8Array, glow: Uint8Array, width: number, height: number, top: number}} RGBA
+ *   (and for lighting, each pixel's normal, 3 bytes, and its window number); the
  *   footprint's west corner (its pixel 0, 0) is at (0, top + side * K / 2)
  */
 export function sprite(art, H, side, K, enhanced = true) {
@@ -254,6 +255,10 @@ export function sprite(art, H, side, K, enhanced = true) {
   for (let i = 0; i < H.length; i++) if (H[i] > zmax) zmax = H[i];
   const top = (zmax * RISE + 8) * K, W = 2 * side * K, Hpx = top + side * K + K;
   const data = new Uint8ClampedArray(W * Hpx * 4);
+  // with the colours, for lighting: which way each pixel's surface faces (x east, y south, z up; a byte each, 128 = 0)
+  // and which pixels are windows (0 none, else 1 to 255: a number of its own for each window, to light some of them at night)
+  const normal = new Uint8Array(W * Hpx * 3), glow = new Uint8Array(W * Hpx);
+  let NX = 128, NY = 128, NZ = 255, GL = 0;
   const C = new Int32Array(side * side), paint = H.paint, rise = H.rise;
   for (let i = 0; i < side * side; i++) C[i] = paint && paint[i] >= 0 ? paint[i] : rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
   // the ground: the flat picture with the building taken off it
@@ -277,6 +282,7 @@ export function sprite(art, H, side, K, enhanced = true) {
     for (let yy = Math.max(0, Y); yy < Math.min(Hpx, Y + h); yy++) for (let xx = Math.max(0, X); xx < Math.min(W, X + w); xx++) {
       const o = (yy * W + xx) * 4, s = xx - X < w / 2 ? shadeLeft : shadeRight;
       data[o] = ((c >> 16) & 255) * s; data[o + 1] = ((c >> 8) & 255) * s; data[o + 2] = (c & 255) * s; data[o + 3] = 255;
+      const q = yy * W + xx; normal[q * 3] = NX; normal[q * 3 + 1] = NY; normal[q * 3 + 2] = NZ; glow[q] = GL;
     }
   };
   // seen from the south-west, as the pictures are drawn: x runs up and right, y down and right
@@ -320,6 +326,7 @@ export function sprite(art, H, side, K, enhanced = true) {
     if (!z) continue;
     const southOpen = y === side - 1 || G[g + side] < z, westOpen = x === 0 || G[g - 1] < z;
     const X = sx(x, y), Y0 = sy(x, y), lift = H.lift ? H.lift[g] : rise ? rise[from[g]] : 0, rows = Math.max(K, (z + Math.min(0, lift)) * RISE * K), slope = Math.max(0, lift) * K;
+    if (southOpen && westOpen) { NX = 38; NY = 218; NZ = 128; } else if (westOpen) { NX = 1; NY = 128; NZ = 128; } else { NX = 128; NY = 255; NZ = 128; } // the wall's face
     const airTo = H.base ? H.base[g] * RISE * K : 0, airFrom = H.base ? H.low[g] * RISE * K : 0; // rows of open air under a deck
     if ((southOpen || westOpen) && H.paintAll && H.paintAll[g]) { // a shape given a colour of its own
       for (let r = 0; r < rows; r++) if (!(r >= airFrom && r < airTo)) put(X, Y0 + K - r, 2 * K, 1, H.tint[g], 0.8, 0.8);
@@ -365,6 +372,7 @@ export function sprite(art, H, side, K, enhanced = true) {
         let c = base;
         if (strip[w] >= 0) c = strip[w];
         else if (glass >= 0 && (f === 1 || f === 2) && r < rows - 1) c = glass;
+        GL = c === glass && strip[w] < 0 ? 1 + ((((X * 73856093) ^ (Math.floor(r / FLOOR) * 19349663)) >>> 0) % 255) : 0;
         put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     } else if (southOpen || westOpen) {
@@ -378,10 +386,21 @@ export function sprite(art, H, side, K, enhanced = true) {
         put(X, Y0 + K - r, 2 * K, 1, c, shade, shade);
       }
     }
+    GL = 0;
+    const tot = (j) => (G[j] ? G[j] + (H.lift ? H.lift[j] : rise ? rise[from[j]] : 0) : 0), cur = z + Math.max(0, lift);
+    const tw = x > 0 ? tot(g - 1) : 0, ts = y < side - 1 ? tot(g + side) : 0;
+    if (tw <= ts) { NX = 38; NY = 128; NZ = 218; } else { NX = 128; NY = 218; NZ = 218; } // a slope faces west or south
     const solid = H.tint && H.tint[g] >= 0, roofC = solid ? H.tint[g] : C[from[g]];
     if (slope && solid) put(X, Y0 - rows - slope + K, 2 * K, slope, lighter(roofC), 0.85, 1); // one colour all over, the side seen a little lighter
     else if (slope) put(X, Y0 - rows - slope + K, 2 * K, slope, roofC, 0.72, 0.86); // the slope of a pitched roof
+    NX = 128; NY = 128; NZ = 255;
+    if (lift > 0) { // the top of a pitched roof leans the way the roof falls
+      const near = (j, ok) => (ok ? Math.max(cur - 1.5, Math.min(cur + 1.5, tot(j))) : cur - 1.5);
+      const ax = -(near(g + 1, x < side - 1) - near(g - 1, x > 0)) / 2, ay = -(near(g + side, y < side - 1) - near(g - side, y > 0)) / 2, len = Math.hypot(ax, ay, 1);
+      NX = 128 + Math.round(127 * ax / len); NY = 128 + Math.round(127 * ay / len); NZ = 128 + Math.round(127 / len);
+    }
     put(X, Y0 - rows - slope, 2 * K, K + 1, roofC, 1, 1);
+    NX = 128; NY = 128; NZ = 255;
   }
-  return { data, width: W, height: Hpx, top };
+  return { data, normal, glow, width: W, height: Hpx, top };
 }

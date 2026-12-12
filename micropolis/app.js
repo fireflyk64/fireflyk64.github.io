@@ -108,12 +108,23 @@ sim.onEvent = onSimEvent;
 // its tiles that changed are redrawn. Zoomed far out, a district is drawn with
 // 4-pixel tiles instead, so that the whole world costs little.
 const SMALL = 4;
+// Bare ground is drawn a quieter tan than the sheet's salmon (the user, 2026-12-12: "the dirt should also be a bit
+// more subtle -- more like the macintosh version"). The sheet itself is untouched: shapes are still read from it.
+const softTiles = document.createElement("canvas");
+softTiles.width = tilesImg.width; softTiles.height = tilesImg.height;
+{
+  const g = softTiles.getContext("2d", { willReadFrequently: true });
+  g.drawImage(tilesImg, 0, 0);
+  const im = g.getImageData(0, 0, softTiles.width, softTiles.height), a = im.data;
+  for (let o = 0; o < a.length; o += 4) if (a[o] === 0xcc && a[o + 1] === 0x7f && a[o + 2] === 0x66) { a[o] = 0xb9; a[o + 1] = 0x97; a[o + 2] = 0x72; }
+  g.putImageData(im, 0, 0);
+}
 const smallTiles = document.createElement("canvas");
 smallTiles.width = tilesImg.width / (TILE / SMALL); smallTiles.height = tilesImg.height / (TILE / SMALL);
 {
   const g = smallTiles.getContext("2d");
   g.imageSmoothingQuality = "high";
-  g.drawImage(tilesImg, 0, 0, smallTiles.width, smallTiles.height);
+  g.drawImage(softTiles, 0, 0, smallTiles.width, smallTiles.height);
 }
 const pictures = new Map(); // district * 2 + small -> { canvas, ctx, drawn, used }
 let frameNo = 0;
@@ -129,7 +140,7 @@ function picture(d, small, blink) {
     pictures.set(key, p);
   }
   p.used = frameNo;
-  const map = sim.maps[d], drawn = p.drawn, g = p.ctx, src = small ? smallTiles : tilesImg;
+  const map = sim.maps[d], drawn = p.drawn, g = p.ctx, src = small ? smallTiles : softTiles;
   for (let x = 0, i = 0; x < WORLD_W; x++) {
     for (let y = 0; y < WORLD_H; y++, i++) {
       const v = map[i];
@@ -325,9 +336,157 @@ function shapeOf(t, n, frame = -1, blink = false) {
 let exactArt = false;
 try { exactArt = localStorage.getItem("mt-exact-art") === "1"; } catch { /* no storage */ }
 function setExactArt(on) { exactArt = !!on; try { localStorage.setItem("mt-exact-art", exactArt ? "1" : "0"); } catch { /* no storage */ } }
+
+// ---- the sky: light, time of day and weather
+//
+// The angled view is lit (the user, 2026-12-12: "In isometric view lets also export the normal map -- this will let us
+// have realistic lighting ... also weather might be nice and day/night cycles"). Each standing building's picture comes
+// with the way every pixel faces (upright.js), so the sun can light roofs and the two walls differently as it moves from
+// east to west; the ground takes the light of a flat thing; at night some windows are lit. This page's picture only:
+// nothing here is part of the city. The time of day and the weather come from the clock, so players see the same sky.
+const DAY_MS = 8 * 60 * 1000, SPELL_MS = 2 * 60 * 1000; // a day and night; how long one kind of weather lasts
+const SKIES = ["cycle", "noon", "evening", "night", "off"], WEATHERS = ["auto", "clear", "cloud", "rain", "snow", "fog"];
+const SKY_NAMES = { cycle: "day and night in turn", noon: "noon", evening: "evening", night: "night", off: "no lighting" };
+const WEATHER_NAMES = { auto: "as it comes", clear: "clear", cloud: "overcast", rain: "rain", snow: "snow", fog: "fog" };
+let skyMode = SKIES.includes(store.get("mt-sky")) ? store.get("mt-sky") : "cycle";
+let weatherMode = WEATHERS.includes(store.get("mt-weather")) ? store.get("mt-weather") : "auto";
+let showNormals = false; // the normal map itself, instead of the lit picture (key N)
+const light = { key: "off", on: false, L: [0, 0, 1], sun: [0, 0, 0], amb: [1, 1, 1], ground: [1, 1, 1], night: 0, shadow: 0, weather: "clear" };
+const hash01 = (n) => { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+function weatherNow() {
+  if (weatherMode !== "auto") return weatherMode;
+  const r = hash01(Math.floor(Date.now() / SPELL_MS)), month = Math.floor(sim.st[S.CITY_TIME] / 4) % 12, winter = month === 11 || month < 2;
+  if (r < 0.5) return "clear";
+  if (r < 0.7) return "cloud";
+  if (r < 0.9) return winter ? "snow" : "rain";
+  return "fog";
+}
+function updateLight() {
+  light.on = cam.iso && (skyMode !== "off" || showNormals);
+  if (!light.on) { light.key = "off"; light.weather = "clear"; return; }
+  if (showNormals) { light.key = "normals"; light.weather = "clear"; light.shadow = 0; light.night = 0; return; }
+  const t = skyMode === "cycle" ? (Date.now() % DAY_MS) / DAY_MS : skyMode === "noon" ? 0.5 : skyMode === "evening" ? 0.725 : 0;
+  const w = skyMode === "off" ? "clear" : weatherNow();
+  const th = Math.PI * (t - 0.25) / 0.5, up = Math.sin(th);                 // the sun is up from a quarter to three quarters of the day
+  const day = Math.max(0, Math.min(1, up * 3 + 0.2)), q = (v, n) => Math.round(v * n) / n;
+  let L = up > -0.05 ? [Math.cos(th) * 0.9, 0.45, Math.max(0.14, up) * 1.3] : [-0.35, 0.4, 0.85]; // to the sun: east, then south, then west; or to the moon
+  const len = Math.hypot(L[0], L[1], L[2]);
+  L = L.map((v) => q(v / len, 14));
+  const warm = 1 - Math.min(1, Math.max(0, up) * 2.2);                      // 1 on the horizon: the light goes orange
+  const dim = { clear: 1, cloud: 0.35, rain: 0.15, snow: 0.3, fog: 0.3 }[w], lift = { clear: 1, cloud: 0.95, rain: 0.85, snow: 1.08, fog: 1.05 }[w];
+  const sun = [1, 0.96 - 0.3 * warm, 0.88 - 0.5 * warm].map((v, k) => q(v * 0.66 * day * dim + [0.1, 0.12, 0.2][k] * (1 - day), 32));
+  const amb = [0.13, 0.16, 0.3].map((v, k) => q((v + ([0.5, 0.53, 0.6][k] - v) * day) * lift + (1 - dim) * 0.14 * day, 32));
+  light.L = L; light.sun = sun; light.amb = amb;
+  light.ground = amb.map((v, k) => Math.min(1, v + sun[k] * Math.max(0, L[2])));
+  light.night = day < 0.45 ? 1 : 0;
+  light.shadow = q(day * (w === "clear" ? 0.3 : w === "cloud" ? 0.1 : 0), 20);
+  light.weather = w;
+  light.key = L.join() + sun.join() + amb.join() + light.night;
+}
+// the ways pixels face, numbered as they are met (a few hundred at most), and what the light of the moment makes of each
+const facing = new Map(), FACINGS = 4096, faceOf = new Int8Array(FACINGS * 3), litBy = new Float32Array(FACINGS * 3);
+let litKey = "";
+function facingIndex(nx, ny, nz) {
+  const k = (nx << 16) | (ny << 8) | nz;
+  let i = facing.get(k);
+  if (i === undefined) {
+    if (facing.size >= FACINGS - 1) return 0; // more ways than there is room for: that one is lit as the first
+    i = facing.size; facing.set(k, i);
+    faceOf[i * 3] = nx - 128; faceOf[i * 3 + 1] = ny - 128; faceOf[i * 3 + 2] = nz - 128;
+    litKey = "";
+  }
+  return i;
+}
+const tones = new Map(); // a plain colour (of a train, a ship, a pole) in the light of the moment
+function tone(hex) {
+  if (!light.on || showNormals) return hex;
+  let c = tones.get(hex);
+  if (c === undefined) {
+    if (tones.size > 400) tones.clear();
+    const n = parseInt(hex.slice(1, 7), 16), g = light.ground;
+    c = "rgb(" + Math.round(((n >> 16) & 255) * g[0]) + "," + Math.round(((n >> 8) & 255) * g[1]) + "," + Math.round((n & 255) * g[2]) + ")";
+    tones.set(hex, c);
+  }
+  return c;
+}
+/** A building's picture in the light of the moment (done again only when the light has changed). */
+function relight(sp) {
+  if (sp.lit === light.key) return;
+  sp.lit = light.key;
+  const a = sp.albedo, n = sp.facing, gl = sp.glow, count = gl.length, img = sp.ctx.createImageData(sp.canvas.width, sp.canvas.height), out = img.data;
+  if (light.key === "off") out.set(a);
+  else if (showNormals) {
+    for (let i = 0, o = 0; i < count; i++, o += 4) if (a[o + 3]) { const f = n[i] * 3; out[o] = faceOf[f] + 128; out[o + 1] = faceOf[f + 1] + 128; out[o + 2] = faceOf[f + 2] + 128; out[o + 3] = 255; }
+  } else {
+    if (litKey !== light.key) { // what each way of facing gets, once for all pictures
+      litKey = light.key; tones.clear();
+      const L = light.L, sun = light.sun, amb = light.amb;
+      for (let i = 0; i < facing.size; i++) {
+        const d = Math.max(0, (faceOf[i * 3] * L[0] + faceOf[i * 3 + 1] * L[1] + faceOf[i * 3 + 2] * L[2]) / 127);
+        for (let k = 0; k < 3; k++) litBy[i * 3 + k] = amb[k] + sun[k] * d;
+      }
+    }
+    const lamps = light.night;
+    for (let i = 0, o = 0; i < count; i++, o += 4) {
+      if (!a[o + 3]) continue;
+      if (lamps && gl[i] && gl[i] < 110) { out[o] = 255; out[o + 1] = 214; out[o + 2] = 130; } // somebody is at home
+      else { const f = n[i] * 3; out[o] = a[o] * litBy[f]; out[o + 1] = a[o + 1] * litBy[f + 1]; out[o + 2] = a[o + 2] * litBy[f + 2]; }
+      out[o + 3] = 255;
+    }
+  }
+  sp.ctx.putImageData(img, 0, 0);
+}
+/** The corners of the smallest shape with no dents that holds all the points, going round one way. */
+function hull(pts) {
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], hi = [];
+  for (const p of pts) { while (lo.length > 1 && turn(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length > 1 && turn(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  lo.pop(); hi.pop();
+  return lo.concat(hi);
+}
+const groundTint = () => "rgb(" + light.ground.map((v) => Math.round(v * 255)).join(",") + ")";
+function setSky(mode) { skyMode = mode; store.set("mt-sky", mode); if ($("sky")) $("sky").value = mode; }
+function setWeather(mode) { weatherMode = mode; store.set("mt-weather", mode); if ($("weather")) $("weather").value = mode; }
+/** Rain, snow, fog and the shadows of clouds: over the picture, in screen pixels. */
+function drawWeather(now) {
+  if (!light.on || showNormals) return;
+  const w = light.weather, W = view.width, Hh = view.height;
+  if (w === "clear") return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (w === "cloud" || w === "rain" || w === "snow") { // clouds go over
+    for (let i = 0; i < 6; i++) {
+      const r = (220 + 160 * hash01(i * 7 + 1)) * dpr, x = ((hash01(i * 7 + 2) * (W + 4 * r) + now * 0.012 * dpr * (0.6 + hash01(i * 7 + 3))) % (W + 4 * r)) - 2 * r, y = hash01(i * 7 + 4) * Hh;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, "rgba(10,14,30,0.20)"); g.addColorStop(1, "rgba(10,14,30,0)");
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+  }
+  if (w === "rain") {
+    ctx.strokeStyle = "rgba(196,210,235,0.5)"; ctx.lineWidth = Math.max(1, dpr);
+    ctx.beginPath();
+    for (let i = 0; i < 260; i++) {
+      const x = hash01(i * 3 + 11) * (W + 80), y = (hash01(i * 3 + 12) * Hh + now * (0.8 + 0.5 * hash01(i * 3 + 13)) * dpr) % (Hh + 30) - 30;
+      ctx.moveTo(x, y); ctx.lineTo(x - 5 * dpr, y + 16 * dpr);
+    }
+    ctx.stroke();
+  } else if (w === "snow") {
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    for (let i = 0; i < 220; i++) {
+      const x = (hash01(i * 3 + 21) * W + Math.sin(now / 900 + i) * 14 * dpr + W) % W, y = (hash01(i * 3 + 22) * Hh + now * 0.05 * (0.5 + hash01(i * 3 + 23)) * dpr) % Hh, r = (1 + hash01(i * 3 + 24)) * dpr;
+      ctx.fillRect(x, y, r, r);
+    }
+  } else if (w === "fog") {
+    const g = ctx.createLinearGradient(0, 0, 0, Hh);
+    g.addColorStop(0, "rgba(206,212,220,0.62)"); g.addColorStop(1, "rgba(206,212,220,0.30)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
+  }
+}
+
 // A building is drawn once, as a small picture, and that picture is reused
 // for every building made of the same tiles (and every frame).
-const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
+const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 320; // each keeps its colours, the way its pixels face and its windows, for the light
+const DIRT = [0xcc, 0x7f, 0x66], SOFT_DIRT = [0xb9, 0x97, 0x72]; // bare ground: the sheet's salmon, and the quieter tan it is drawn in
 const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
 
 function boxSprite(p, t, cx, cy, n) {
@@ -350,10 +509,17 @@ function boxSprite(p, t, cx, cy, n) {
       }
     }
     const made = sprite(art, H, side, SPRITE_SCALE, !exactArt);
-    const canvas = document.createElement("canvas");
+    const canvas = document.createElement("canvas"), px = made.glow.length, a = made.data, facingOf = new Uint16Array(px);
     canvas.width = made.width; canvas.height = made.height;
-    canvas.getContext("2d").putImageData(new ImageData(made.data, made.width, made.height), 0, 0);
-    sp = { canvas, top: made.top / SPRITE_SCALE };
+    for (let i = 0, o = 0; i < px; i++, o += 4) {
+      if (!a[o + 3]) continue;
+      if (a[o] === DIRT[0] && a[o + 1] === DIRT[1] && a[o + 2] === DIRT[2]) { a[o] = SOFT_DIRT[0]; a[o + 1] = SOFT_DIRT[1]; a[o + 2] = SOFT_DIRT[2]; }
+      facingOf[i] = facingIndex(made.normal[i * 3], made.normal[i * 3 + 1], made.normal[i * 3 + 2]);
+    }
+    // where it stands and how tall, for its shadow
+    let gx0 = side, gx1 = 0, gy0 = side, gy1 = 0, zmax = 0;
+    if (H.G) { for (let i = 0; i < side * side; i++) if (H.G[i] > 1) { const x = i % side, y = (i / side) | 0; if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y; if (H.G[i] > zmax) zmax = H.G[i]; } }
+    sp = { canvas, ctx: canvas.getContext("2d"), top: made.top / SPRITE_SCALE, albedo: a, facing: facingOf, glow: made.glow, lit: null, box: zmax ? [gx0, gy0, gx1 + 1, gy1 + 1, zmax] : null };
   }
   boxSprites.set(key, sp);
   return sp;
@@ -364,7 +530,8 @@ function boxSprite(p, t, cx, cy, n) {
 // In the angled view the railways carry trains of several cars. They are this
 // page's decoration only: they follow whatever rails are on the map, are not
 // part of the city, and every player sees trains of their own.
-const MAX_TRAINS = 60, TRAINS_PER_DISTRICT = 12, RAILS_PER_TRAIN = 30, TRAIN_SPEED = 5 /* tiles a second */, CAR_GAP = 0.85, TRAIL = 12;
+const MAX_TRAINS = 60, TRAINS_PER_DISTRICT = 12, RAILS_PER_TRAIN = 40, TRAIN_SPEED = 1.8 /* tiles a second */, CAR_GAP = 0.85, TRAIL = 12;
+const BUMP = 0.75 /* tiles: nearer than this to another train ahead, a train turns back */, TURN_REST = 1500 /* ms before it may turn again */;
 const TRAIN_COLOURS = ["#e2483d", "#2f7fd6", "#f0a81c", "#2da66a", "#8a56c9"];
 const trains = []; // { home, path: [[tx, ty], ...] newest first, next: [tx, ty], p, cars, colour }
 const isRail = (t) => { t &= LOMASK; return (t >= 224 && t <= 238) || t === 221 || t === 222; };
@@ -385,7 +552,23 @@ function nextRail(tr) {
     if (prev) { const sx = hx + hx - prev[0], sy = hy + hy - prev[1]; const ahead = open.find((o) => o[0] === sx && o[1] === sy); if (ahead && Math.random() < 0.8) return ahead; }
     return open[Math.floor(Math.random() * open.length)];
   }
-  return prev && isRail(sim.tile(prev[0], prev[1])) ? prev : null; // the end of the line: back the way it came
+  return null; // the end of the line
+}
+
+/**
+ * A train has a cab at each end: to go back it does not turn round, its last car leads. The cars stay where they
+ * are; only which end is the head changes.
+ */
+function reverseTrain(tr, now) {
+  const p = tr.next ? tr.p : 0, back = Math.max(0, (tr.cars - 1) * CAR_GAP - p);
+  let j = Math.floor(back), f = back - j;
+  if (j + 1 >= tr.path.length) { j = tr.path.length - 2; f = 0.99; } // not all of it has come out yet
+  if (j < 0 || !isRail(sim.tile(tr.path[j + 1][0], tr.path[j + 1][1]))) return false;
+  const path = [];
+  for (let k = j; k >= 0; k--) path.push(tr.path[k]);
+  if (tr.next) path.push(tr.next);
+  tr.next = tr.path[j + 1]; tr.path = path; tr.p = f; tr.turned = now;
+  return true;
 }
 
 function runTrains(districts, now) {
@@ -419,7 +602,20 @@ function runTrains(districts, now) {
       tr.path.unshift(tr.next);
       if (tr.path.length > TRAIL) tr.path.length = TRAIL;
       tr.next = nextRail(tr);
+      if (!tr.next) { tr.p = 0; reverseTrain(tr, now); break; } // the end of the line: back the way it came
     }
+  }
+  // Two trains that meet turn back from one another.
+  for (const tr of trains) { carsOf(tr, carList); tr.spots = carList.map((c) => [c[0] / TILE, c[1] / TILE, c[2], c[3]]); }
+  for (const a of trains) {
+    if (!a.spots.length || now - (a.turned || 0) < TURN_REST) continue;
+    const [ax, ay, hx, hy] = a.spots[0];
+    let met = false;
+    for (const b of trains) {
+      if (b === a || b.home !== a.home || met) continue;
+      for (const [bx, by] of b.spots) if (Math.abs(bx - ax) + Math.abs(by - ay) < BUMP && (bx - ax) * hx + (by - ay) * hy > 0) { met = true; break; }
+    }
+    if (met) reverseTrain(a, now);
   }
 }
 
@@ -499,7 +695,7 @@ function drawBuildings(districts, s, ox, oy, now) {
       const [mx, my, hx, hy] = cars[c];
       const under = sim.tile(Math.floor(mx / TILE), Math.floor(my / TILE)) & LOMASK;
       if (under === 224 || under === 225) continue; // rails under water run in a tunnel: the train is out of sight
-      if (standingCount < MAX_STANDING && onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 2, mx, my, hx, hy, c === 0 ? tr.colour + "!" : tr.colour);
+      if (standingCount < MAX_STANDING && onScreen(mx, my, TILE * cam.zoom)) stand(my - mx, 2, mx, my, hx, hy, tr.colour + (c === 0 ? "!" : c === tr.cars - 1 ? "?" : ""));
     }
   }
   const ships = sim.sprites();
@@ -512,15 +708,32 @@ function drawBuildings(districts, s, ox, oy, now) {
   const list = standing.slice(0, standingCount).sort((a, b) => a[0] - b[0]); // far to near
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const P = (mx, my, h) => [ox + (mx + my) * s, oy + ((my - mx) / 2 - h) * s];
-  const quad = (a, b, c, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); };
+  if (light.on && light.shadow > 0) { // the shadows of the buildings, all in one piece, on the ground
+    const L = light.L, k = 2.4 / Math.max(0.3, L[2]);
+    ctx.setTransform(s, -s / 2, s, s / 2, ox, oy);
+    ctx.fillStyle = "rgba(8,10,30," + light.shadow + ")";
+    ctx.beginPath();
+    for (const it of list) {
+      if (it[1] !== 0 || !it[2].box) continue;
+      const [x0, y0, x1, y1, z] = it[2].box, len = Math.min(70, z * k), dx = -L[0] * len, dy = -L[1] * len, bx = it[4], by = it[5];
+      // the footprint swept along the ground away from the sun
+      const out = hull([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0 + dx, y0 + dy], [x1 + dx, y0 + dy], [x1 + dx, y1 + dy], [x0 + dx, y1 + dy]]);
+      out.forEach((p, q) => (q ? ctx.lineTo(bx + p[0], by + p[1]) : ctx.moveTo(bx + p[0], by + p[1])));
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  const quad = (a, b, c, d, fill) => { ctx.fillStyle = tone(fill); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); };
   for (const it of list) {
     if (it[1] === 0) {
       const sp = it[2], side = it[3], mx = it[4], my = it[5];
+      relight(sp);
       ctx.drawImage(sp.canvas, ox + (mx + my) * s, oy + ((my - mx) / 2 - sp.top - side / 2) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
     } else if (it[1] === 1) { // a pole, and its wires half way to each neighbour that carries power
       const tx = it[2], ty = it[3], mx = tx * TILE + 8, my = ty * TILE + 8;
       const foot = P(mx, my, 0), head = P(mx, my, POLE_HEIGHT);
-      ctx.lineWidth = Math.max(1, 0.7 * s); ctx.strokeStyle = "#0e0e10";
+      ctx.lineWidth = Math.max(1, 0.7 * s); ctx.strokeStyle = tone("#0e0e10");
       ctx.beginPath();
       let along = 0; // 1: wires run east-west, 2: north-south
       for (const [dx, dy] of STEPS) {
@@ -535,7 +748,7 @@ function drawBuildings(districts, s, ox, oy, now) {
         }
       }
       ctx.stroke();
-      ctx.lineWidth = Math.max(1, 1.2 * s); ctx.strokeStyle = "#4a321c";
+      ctx.lineWidth = Math.max(1, 1.2 * s); ctx.strokeStyle = tone("#4a321c");
       ctx.beginPath();
       ctx.moveTo(foot[0], foot[1]); ctx.lineTo(head[0], head[1]);
       const arm = along === 2 ? [3, 0] : [0, 3], a = P(mx - arm[0], my - arm[1], POLE_HEIGHT - 1), b = P(mx + arm[0], my + arm[1], POLE_HEIGHT - 1);
@@ -549,6 +762,7 @@ function drawBuildings(districts, s, ox, oy, now) {
       ctx.beginPath(); const f0 = P(mx + 8, my + 8, 0), f1 = P(mx + 8, my + 8, h - 1); ctx.moveTo(f0[0], f0[1]); ctx.lineTo(f1[0], f1[1]); ctx.stroke();
       ctx.setTransform(s, -s / 2, s, s / 2, ox, oy - h * s);
       ctx.drawImage(canvas, px, py, TILE, TILE, mx, my, TILE, TILE);
+      if (light.on && !showNormals) { ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = groundTint(); ctx.fillRect(mx, my, TILE, TILE); ctx.globalCompositeOperation = "source-over"; }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       quad(P(a[0], a[1], h), P(d[0], d[1], h), P(d[0], d[1], h - 1.6), P(a[0], a[1], h - 1.6), "#4b4e55"); // the girder: west, south
       quad(P(d[0], d[1], h), P(c[0], c[1], h), P(c[0], c[1], h - 1.6), P(d[0], d[1], h - 1.6), "#686c74");
@@ -558,28 +772,35 @@ function drawBuildings(districts, s, ox, oy, now) {
       const prism = (pts, h0, h1, side, top) => {
         const edges = pts.map((p, i) => [p, pts[(i + 1) % pts.length]]).sort((e, f) => (e[0][1] + e[1][1] - e[0][0] - e[1][0]) - (f[0][1] + f[1][1] - f[0][0] - f[1][0]));
         for (const [p, q] of edges) quad(P(p[0], p[1], h0), P(q[0], q[1], h0), P(q[0], q[1], h1), P(p[0], p[1], h1), side);
-        ctx.fillStyle = top; ctx.beginPath();
+        ctx.fillStyle = tone(top); ctx.beginPath();
         pts.forEach((p, i) => { const r = P(p[0], p[1], h1); if (i) ctx.lineTo(r[0], r[1]); else ctx.moveTo(r[0], r[1]); });
         ctx.closePath(); ctx.fill();
       };
       prism([at(20, 0), at(12, 5), at(-16, 5), at(-19, 3), at(-19, -3), at(-16, -5), at(12, -5)], 0, 4, "#2b3a55", "#c9ced6");
       prism([at(-2, 3.5), at(-13, 3.5), at(-13, -3.5), at(-2, -3.5)], 4, 9, "#e9ecef", "#ffffff");
       prism([at(-6, 1.5), at(-9, 1.5), at(-9, -1.5), at(-6, -1.5)], 9, 13, "#c0392b", "#7d2219");
-    } else { // a train car: a long low box, the engine with a sloping nose
-      const mx = it[2], my = it[3], hx = it[4], hy = it[5], lead = it[6].endsWith("!"), colour = lead ? it[6].slice(0, -1) : it[6];
+    } else { // a train car: a long low box with a row of windows; the cars at the two ends are cabs with sloping noses
+      const mx = it[2], my = it[3], hx = it[4], hy = it[5], end = it[6].endsWith("!") ? 1 : it[6].endsWith("?") ? -1 : 0, colour = end ? it[6].slice(0, -1) : it[6];
       const L = 6.2, W = 2.8, lx = hx ? L : W, ly = hy ? L : W, x0 = mx - lx, x1 = mx + lx, y0 = my - ly, y1 = my + ly;
       const base = 1.5, roof = 7, nose = 3.6;
-      const h = (x, y) => (lead && (x - mx) * hx + (y - my) * hy > 0 ? nose : roof);
+      const h = (x, y) => (end && ((x - mx) * hx + (y - my) * hy) * end > 0 ? nose : roof);
       const nw = [x0, y0], ne = [x1, y0], se = [x1, y1], sw = [x0, y1];
-      const face = (a, b, shade, glass) => {
+      const face = (a, b, shade, glass, long) => {
         quad(P(a[0], a[1], base), P(b[0], b[1], base), P(b[0], b[1], h(b[0], b[1])), P(a[0], a[1], h(a[0], a[1])), shade);
         quad(P(a[0], a[1], base + 0.2), P(b[0], b[1], base + 0.2), P(b[0], b[1], base + 1.4), P(a[0], a[1], base + 1.4), colour);
-        const ha = Math.min(h(a[0], a[1]) - 1, 5.6), hb = Math.min(h(b[0], b[1]) - 1, 5.6);
-        if (ha > 3.4 || hb > 3.4) quad(P(a[0], a[1], 3.4), P(b[0], b[1], 3.4), P(b[0], b[1], Math.max(3.4, hb)), P(a[0], a[1], Math.max(3.4, ha)), glass);
+        const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], top = (q) => Math.min(h(q[0], q[1]) - 1, 5.6);
+        const panes = long ? [[0.07, 0.24], [0.3, 0.47], [0.53, 0.7], [0.76, 0.93]] : [[0.14, 0.86]]; // windows along the side, one screen at the end
+        for (const [t0, t1] of panes) {
+          const q = at(t0), r = at(t1), hq = top(q), hr = top(r);
+          if (hq > 3.4 || hr > 3.4) quad(P(q[0], q[1], 3.4), P(r[0], r[1], 3.4), P(r[0], r[1], Math.max(3.4, hr)), P(q[0], q[1], Math.max(3.4, hq)), glass);
+        }
+        if (long && !end) { const q = at(0.495), r = at(0.505); quad(P(q[0], q[1], base + 1.4), P(r[0], r[1], base + 1.4), P(r[0], r[1], 6), P(q[0], q[1], 6), "#5f6873"); } // the doors' seam
+        if (!long && end) for (const t of [0.2, 0.8]) { const q = at(t - 0.08), r = at(t + 0.08); quad(P(q[0], q[1], base + 0.3), P(r[0], r[1], base + 0.3), P(r[0], r[1], base + 1.2), P(q[0], q[1], base + 1.2), "#fff3b0"); } // lamps
       };
-      face(nw, sw, "#8d97a3", "#17202b"); // the west side
-      face(sw, se, "#b4bcc6", "#243140"); // the south side
+      face(nw, sw, "#8d97a3", "#17202b", !!hy); // the west side
+      face(sw, se, "#b4bcc6", "#243140", !!hx); // the south side
       quad(P(nw[0], nw[1], h(nw[0], nw[1])), P(ne[0], ne[1], h(ne[0], ne[1])), P(se[0], se[1], h(se[0], se[1])), P(sw[0], sw[1], h(sw[0], sw[1])), "#e4e8ed");
+      if (!end) { const i = 0.9, v0 = [mx - (hx ? L - 1.4 : i), my - (hy ? L - 1.4 : i)], v1 = [mx + (hx ? L - 1.4 : i), my + (hy ? L - 1.4 : i)]; quad(P(v0[0], v0[1], roof + 0.5), P(v1[0], v0[1], roof + 0.5), P(v1[0], v1[1], roof + 0.5), P(v0[0], v1[1], roof + 0.5), "#aab2bc"); } // the vents along the roof
     }
   }
 }
@@ -623,6 +844,7 @@ function render(now) {
   ctx.imageSmoothingEnabled = cam.iso ? cam.zoom < 2 : small ? cam.zoom < 0.25 : cam.zoom < 1;
   const lap = cam.iso ? 0.5 / cam.zoom : 0; // turned pictures would show hairlines between them
   const upright = cam.iso && !small ? [] : null; // close enough for buildings to stand up
+  updateLight();
   for (let dy = dy0; dy <= dy1; dy++) {
     for (let dx = dx0; dx <= dx1; dx++) if (inView(dx, dy)) {
       const pic = picture(dy * sim.gw + dx, small, blink);
@@ -630,7 +852,18 @@ function render(now) {
       if (upright) upright.push(dy * sim.gw + dx);
     }
   }
+  if (light.on) { // the ground in the light of the moment (or, for the normal map, facing straight up)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (showNormals) { ctx.fillStyle = "rgb(128,128,255)"; ctx.fillRect(0, 0, view.width, view.height); }
+    else {
+      ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = groundTint(); ctx.fillRect(0, 0, view.width, view.height);
+      ctx.globalCompositeOperation = "source-over";
+      if (light.weather === "snow") { ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fillRect(0, 0, view.width, view.height); } // it settles
+    }
+    mapTransform();
+  }
   if (upright) { ctx.imageSmoothingEnabled = cam.zoom !== SPRITE_SCALE; drawBuildings(upright, s, ox, oy, now); mapTransform(); } else trains.length = 0;
+  if (light.on) { drawWeather(now); mapTransform(); }
   // words stand upright whatever the ground does: drawn in screen pixels at a map point
   const words = (text, mx, my, offX, offY, fill, back) => {
     const [sx, sy] = toScreen(mx, my);
@@ -918,6 +1151,9 @@ addEventListener("keydown", (e) => {
     if (k === "b") { beforeDozer = tool === TOOL.BULLDOZER ? beforeDozer : tool; dozerDown = performance.now(); }
     setTool(list[(at + 1) % list.length]);
   }
+  else if (k === "l") { setSky(SKIES[(SKIES.indexOf(skyMode) + 1) % SKIES.length]); banner("Light: " + SKY_NAMES[skyMode], 2500); }
+  else if (k === "k") { setWeather(WEATHERS[(WEATHERS.indexOf(weatherMode) + 1) % WEATHERS.length]); banner("Weather: " + WEATHER_NAMES[weatherMode], 2500); }
+  else if (k === "n") { showNormals = !showNormals; banner(showNormals ? "The normal map: which way every surface faces" : "The lit picture", 2500); }
   else if (k === "x") { setExactArt(!exactArt); banner(exactArt ? "Buildings: the original pixels, stretched" : "Buildings: enhanced walls", 2500); }
   else if (k >= "0" && k <= "4") session.submit(["speed", +k]);
 });
@@ -1243,6 +1479,9 @@ $("optionsBtn").addEventListener("click", () => {
 });
 $("autoBulldoze").addEventListener("change", () => session.submit(["opt", 1, $("autoBulldoze").checked ? 1 : 0]));
 $("disasters").addEventListener("change", () => session.submit(["opt", 2, $("disasters").checked ? 1 : 0]));
+$("sky").value = skyMode; $("weather").value = weatherMode;
+$("sky").addEventListener("change", () => setSky($("sky").value));
+$("weather").addEventListener("change", () => setWeather($("weather").value));
 $("sound").addEventListener("change", () => { soundOn = $("sound").checked; store.set("mt-sound", soundOn ? "1" : "0"); });
 
 // ---------------------------------------------------------------- the room
@@ -1499,6 +1738,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { get tool() { return tool; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { get tool() { return tool; }, light, setSky, setWeather, setNormals(on) { showNormals = !!on; }, normalsOf(t, n) { const H = shapeOf(t, n), side = n * TILE, first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE; for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4); } } const m = sprite(art, H, side, SPRITE_SCALE, !exactArt); return { width: m.width, height: m.height, colour: m.data, normal: m.normal, windows: m.glow }; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
