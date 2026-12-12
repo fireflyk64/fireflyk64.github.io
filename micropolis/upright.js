@@ -1,0 +1,161 @@
+// upright.js: buildings that stand up in the angled view.
+//
+// Micropolis Together, a modified version of Micropolis. GPL-3.0-or-later
+// with the additional terms of MicropolisGPLLicenseNotice.md.
+//
+// The game's pictures of buildings are small oblique drawings: a roof, and
+// below and left of it the walls that hold it up, drawn at 45 degrees. So
+// the shape of every building can be read back out of its picture: a roof is
+// a patch of one of the roof colours, and its height is the length of wall
+// drawn from its lower left edges down to the ground. This file does that
+// reading (heights) and draws the result seen from the page's angle (sprite):
+// each roof pixel becomes a column standing where its wall meets the ground,
+// as tall as the wall, with the wall's own pixels up its side and the roof's
+// pixel on top. A round tower comes out round.
+//
+// Pictures only: nothing here touches the city.
+
+const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
+const DIRT = rgb(0xcc, 0x7f, 0x66), GRASS = rgb(0x00, 0xe6, 0x00), SHADOW = rgb(0x99, 0x7f, 0x4c);
+const isGround = (c) => c === DIRT || c === GRASS || c === SHADOW;
+const ROOF = new Set([rgb(0x7f, 0x7f, 0x7f), rgb(0x3f, 0x3f, 0x3f), rgb(0xbf, 0xbf, 0xbf), rgb(0xff, 0xff, 0xff)]);
+const MAX_Z = 30;        // no building's wall is drawn longer than this, in picture pixels
+export const RISE = 3;   // screen pixels of height (at zoom 1) for each pixel of wall in the picture
+
+/**
+ * The heights of the roofs in a square picture.
+ * @param {Int32Array} C the picture's colours, side * side, row by row, as 0xRRGGBB
+ * @returns {Uint8Array} for each pixel 0, or the height of the roof it is part of
+ */
+export function heights(C, side, maxZ = MAX_Z) {
+  const H = new Uint8Array(side * side), seen = new Uint8Array(side * side);
+  const minArea = side <= 16 ? 8 : 20;
+  const found = [];
+  const stack = new Int32Array(side * side);
+  for (let start = 0; start < side * side; start++) {
+    if (seen[start] || !ROOF.has(C[start])) continue;
+    // one patch of one roof colour
+    const colour = C[start], mask = new Uint8Array(side * side);
+    let n = 0, top = 0, x0 = side, x1 = 0, y0 = side, y1 = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top], x = i % side, y = (i / side) | 0;
+      mask[i] = 1; n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && !seen[i - 1] && C[i - 1] === colour) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (x < side - 1 && !seen[i + 1] && C[i + 1] === colour) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (y > 0 && !seen[i - side] && C[i - side] === colour) { seen[i - side] = 1; stack[top++] = i - side; }
+      if (y < side - 1 && !seen[i + side] && C[i + side] === colour) { seen[i + side] = 1; stack[top++] = i + side; }
+    }
+    if (n < minArea) continue;
+    // what the patch encloses (a letter, a vent, a helipad's ring) is roof too
+    const out = new Uint8Array(side * side);
+    top = 0;
+    const open = (i) => { if (!mask[i] && !out[i]) { out[i] = 1; stack[top++] = i; } };
+    for (let x = x0; x <= x1; x++) { open(y0 * side + x); open(y1 * side + x); }
+    for (let y = y0; y <= y1; y++) { open(y * side + x0); open(y * side + x1); }
+    while (top) {
+      const i = stack[--top], x = i % side, y = (i / side) | 0;
+      if (x > x0) open(i - 1); if (x < x1) open(i + 1); if (y > y0) open(i - side); if (y < y1) open(i + side);
+    }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * side + x; if (!mask[i] && !out[i]) mask[i] = 1; }
+    // its height: how far the wall runs down and left from its lower left edges before the ground
+    const runs = []; let edges = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * side + x;
+      if (!mask[i]) continue;
+      const leftEdge = x === 0 || !mask[i - 1], bottomEdge = y === side - 1 || !mask[i + side];
+      if (!leftEdge && !bottomEdge) continue;
+      let t = 1, landed = false;
+      for (; t <= MAX_Z; t++) {
+        const qx = x - t, qy = y + t;
+        if (qx < 0 || qy >= side) { landed = true; break; } // the edge of the lot is the ground
+        const q = qy * side + qx;
+        if (isGround(C[q])) { landed = true; break; }
+        if (mask[q]) break;
+      }
+      edges++;
+      if (landed) runs.push(t - 1); // a run that never reaches the ground says nothing
+    }
+    if (runs.length < edges * 0.3) continue; // paving among other things, not a roof over walls
+    // A wall's runs all have its height; the ones that pass over something else drawn beside it
+    // are longer, and the ones hidden behind something nearer are shorter. So: the commonest
+    // length (give or take a pixel), or, where no length is common, a cautious low one.
+    runs.sort((a, b) => a - b);
+    const count = new Int32Array(MAX_Z + 2);
+    for (const r of runs) count[r]++;
+    let z = 0, best = 0;
+    for (let k = 2; k <= MAX_Z; k++) { const c = count[k - 1] + count[k] + count[k + 1]; if (c > best) { best = c; z = k; } }
+    if (best < runs.length * 0.3) z = runs[runs.length >> 2];
+    z = Math.min(z, maxZ, Math.round(4 * Math.sqrt(n)) + 2); // no needles: a small roof is not on a tall tower
+    if (z >= 2) found.push({ mask, z, x0, x1, y0, y1 });
+  }
+  found.sort((a, b) => a.z - b.z); // where patches overlap, the taller one has it
+  for (const f of found) for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) { const i = y * side + x; if (f.mask[i]) H[i] = f.z; }
+  return H;
+}
+
+/**
+ * Draw a building standing up.
+ * @param {Uint8ClampedArray} art RGBA of the footprint as it is drawn flat, side * side
+ * @param {Uint8Array} H from heights() for this kind of building
+ * @param {number} K sprite pixels per picture pixel of ground width / 2
+ * @returns {{data: Uint8ClampedArray, width: number, height: number, top: number}} RGBA; the
+ *   footprint's far corner is at (width / 2, top)
+ */
+export function sprite(art, H, side, K) {
+  let zmax = 0;
+  for (let i = 0; i < H.length; i++) if (H[i] > zmax) zmax = H[i];
+  const top = zmax * RISE * K, W = 2 * side * K, Hpx = top + side * K + K;
+  const data = new Uint8ClampedArray(W * Hpx * 4);
+  const C = new Int32Array(side * side);
+  for (let i = 0; i < side * side; i++) C[i] = rgb(art[i * 4], art[i * 4 + 1], art[i * 4 + 2]);
+  // the ground: the flat picture with the building taken off it
+  const covered = new Uint8Array(side * side);
+  let dirt = 0, grass = 0;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = y * side + x, z = H[i];
+    if (C[i] === DIRT) dirt++; else if (C[i] === GRASS) grass++;
+    if (!z) continue;
+    covered[i] = 1;
+    for (let t = 1; t <= z; t++) { const qx = x - t, qy = y + t; if (qx < 0 || qy >= side) break; covered[qy * side + qx] = 1; }
+  }
+  const bare = grass > dirt ? GRASS : DIRT;
+  const put = (X, Y, w, h, c, shadeLeft, shadeRight) => {
+    for (let yy = Math.max(0, Y); yy < Math.min(Hpx, Y + h); yy++) for (let xx = Math.max(0, X); xx < Math.min(W, X + w); xx++) {
+      const o = (yy * W + xx) * 4, s = xx - X < w / 2 ? shadeLeft : shadeRight;
+      data[o] = ((c >> 16) & 255) * s; data[o + 1] = ((c >> 8) & 255) * s; data[o + 2] = (c & 255) * s; data[o + 3] = 255;
+    }
+  };
+  const sx = (x, y) => (x - y) * K + side * K - K, sy = (x, y) => Math.floor((x + y) * K / 2) + top;
+  for (let d = 0; d <= 2 * (side - 1); d++) for (let x = Math.max(0, d - side + 1); x <= Math.min(side - 1, d); x++) {
+    const y = d - x, i = y * side + x;
+    put(sx(x, y), sy(x, y), 2 * K, K + 1, covered[i] ? bare : C[i], 1, 1);
+  }
+  // the columns, far to near: each roof pixel stands where its wall reaches the ground
+  const G = new Uint8Array(side * side), from = new Int32Array(side * side).fill(-1); // by ground position: height, roof pixel
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = y * side + x, z = H[i];
+    if (!z) continue;
+    const t = Math.min(z, x, side - 1 - y), g = (y + t) * side + (x - t);
+    if (z > G[g]) { G[g] = z; from[g] = i; }
+  }
+  for (let d = 0; d <= 2 * (side - 1); d++) for (let x = Math.max(0, d - side + 1); x <= Math.min(side - 1, d); x++) {
+    const y = d - x, g = y * side + x, z = G[g];
+    if (!z) continue;
+    const southOpen = y === side - 1 || G[g + side] < z, eastOpen = x === side - 1 || G[g + 1] < z;
+    const X = sx(x, y), Y0 = sy(x, y), rows = z * RISE * K;
+    if (southOpen || eastOpen) {
+      for (let r = 0; r < rows; r++) {
+        const w = Math.min(z - 1, Math.floor(r / (RISE * K))) + 1; // 1 just above the ground .. z under the roof
+        const qx = x + w - 1, qy = y - w + 1;
+        let c = qx < side && qy >= 0 ? C[qy * side + qx] : C[from[g]];
+        // off the wall (ground, or a roof seen through from a side the picture does not show): plain
+        if (isGround(c) || (qx < side && qy >= 0 && H[qy * side + qx] > 0)) c = C[from[g]];
+        put(X, Y0 + K - r, 2 * K, 1, c, 0.8, 0.55);
+      }
+    }
+    put(X, Y0 - rows, 2 * K, K + 1, C[from[g]], 1, 1);
+  }
+  return { data, width: W, height: Hpx, top };
+}

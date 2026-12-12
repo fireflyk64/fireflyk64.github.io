@@ -3,6 +3,7 @@
 // Micropolis Together, a modified version of Micropolis. GPL-3.0-or-later
 // with the additional terms of MicropolisGPLLicenseNotice.md.
 
+import { heights, sprite } from "./upright.js";
 import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, MACBINARY_BYTES, base64ToBytes } from "./sim.js";
 import { Session } from "./session.js";
 import { joinRoom, CODE_RE } from "./net.js";
@@ -252,6 +253,113 @@ function toolRect(tool, tx, ty) {
 // A building has to stand inside one district.
 const spansBorder = (rx, ry, n) => Math.floor(rx / WORLD_W) !== Math.floor((rx + n - 1) / WORLD_W) || Math.floor(ry / WORLD_H) !== Math.floor((ry + n - 1) / WORLD_H);
 
+// ---------------------------------------------------------------- buildings that stand up
+//
+// Seen at an angle, buildings stand up (upright.js reads their shapes out of
+// the game's own pictures). The ground, with everything flat on it, is drawn
+// first, then the buildings from the back of the view to the front, so the
+// near ones hide the far ones. Footprints are squares that do not overlap,
+// for which the order of their centres along the line of sight is exact.
+
+/** Tiles along a side of the building whose centre tile is t; 0 if it is no building. */
+function buildingSide(t) {
+  if ((t >= 265 && t <= 422) || (t >= 436 && t <= 609) || (t >= 625 && t <= 692) || t === 765 || t === 774) return 3;
+  if (t === 698 || t === 750 || t === 784 || t === 816 || (t >= 800 && t <= 810)) return 4;
+  if (t === 716) return 6;
+  return 0;
+}
+const HOUSE_FIRST = 249, HOUSE_LAST = 260; // single houses on a tile of their own
+const sheet = (() => { // the tile sheet's colours, to read the buildings' shapes from
+  const c = document.createElement("canvas");
+  c.width = tilesImg.width; c.height = tilesImg.height;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(tilesImg, 0, 0);
+  return g.getImageData(0, 0, c.width, c.height).data;
+})();
+const shapes = new Map(); // centre tile -> heights of its roofs (at most one per kind of building: under 200)
+function shapeOf(t, n) {
+  let H = shapes.get(t);
+  if (H) return H;
+  const side = n * TILE, C = new Int32Array(side * side), first = n === 1 ? t : t - n - 1;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE;
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const o = ((ty + y) * tilesImg.width + tx + x) * 4;
+      C[(r * TILE + y) * side + c * TILE + x] = (sheet[o] << 16) | (sheet[o + 1] << 8) | sheet[o + 2];
+    }
+  }
+  H = heights(C, side, n === 1 ? 3 : t === 716 ? 6 : t === 784 || (t >= 800 && t <= 810) ? 8 : t === 698 ? 10 : t === 750 || t === 816 ? 16 : undefined); // the big flat places are mostly paving
+  shapes.set(t, H);
+  return H;
+}
+const boxes = []; // reused each frame: [depth, sprite, side, map x, map y]
+let boxCount = 0;
+// A building is drawn once, as a small picture, and that picture is reused
+// for every building made of the same tiles (and every frame).
+const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 600;
+const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
+
+function boxSprite(p, t, cx, cy, n) {
+  let key = "";
+  for (let x = cx; x < cx + n; x++) for (let y = cy; y < cy + n; y++) key += p.drawn[x * WORLD_H + y] + ",";
+  let sp = boxSprites.get(key);
+  if (sp !== undefined) return sp;
+  if (boxSprites.size >= MAX_BOX_SPRITES) { for (const c of boxSprites.values()) if (c) c.canvas.width = c.canvas.height = 0; boxSprites.clear(); }
+  const side = n * TILE, H = shapeOf(t, n);
+  sp = null;
+  if (H.some((z) => z > 0)) {
+    const art = new Uint8ClampedArray(side * side * 4); // the footprint as it is drawn now, from the tile sheet
+    for (let c = 0; c < n; c++) for (let r = 0; r < n; r++) {
+      const id = p.drawn[(cx + c) * WORLD_H + cy + r], tx = (id & 15) * TILE, ty = (id >> 4) * TILE;
+      for (let y = 0; y < TILE; y++) {
+        const from = ((ty + y) * tilesImg.width + tx) * 4;
+        art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4);
+      }
+    }
+    const made = sprite(art, H, side, SPRITE_SCALE);
+    const canvas = document.createElement("canvas");
+    canvas.width = made.width; canvas.height = made.height;
+    canvas.getContext("2d").putImageData(new ImageData(made.data, made.width, made.height), 0, 0);
+    sp = { canvas, top: made.top / SPRITE_SCALE };
+  }
+  boxSprites.set(key, sp);
+  return sp;
+}
+
+function drawBuildings(districts, s, ox, oy) {
+  boxCount = 0;
+  for (const d of districts) {
+    const p = pictures.get(d * 2);
+    if (!p) continue;
+    const map = sim.maps[d], bx = (d % sim.gw) * WORLD_W, by = Math.floor(d / sim.gw) * WORLD_H;
+    for (let x = 0, i = 0; x < WORLD_W; x++) for (let y = 0; y < WORLD_H; y++, i++) {
+      const v = map[i], t = v & LOMASK;
+      let n, cx = x, cy = y;
+      if (v & ZONEBIT) {
+        n = buildingSide(t);
+        if (!n) continue;
+        cx = x - 1; cy = y - 1; // the centre tile is the second of the side
+        if (cx < 0 || cy < 0 || cx + n > WORLD_W || cy + n > WORLD_H) continue;
+      } else if (t >= HOUSE_FIRST && t <= HOUSE_LAST) n = 1; else continue;
+      const mx = (bx + cx) * TILE, my = (by + cy) * TILE, side = n * TILE;
+      const [sx, sy] = toScreen(mx + side / 2, my + side / 2);
+      const reach = side * cam.zoom;
+      if (sx < -reach || sx > vw + reach || sy < -reach || sy > vh + reach + 100 * cam.zoom) continue;
+      const sp = boxSprite(p, t, cx, cy, n);
+      if (!sp) continue;
+      let b = boxes[boxCount];
+      if (!b) b = boxes[boxCount] = new Array(5);
+      b[0] = mx + my + side; b[1] = sp; b[2] = side; b[3] = mx; b[4] = my;
+      boxCount++;
+    }
+  }
+  const list = boxes.slice(0, boxCount).sort((a, b) => a[0] - b[0]); // far to near
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const [, sp, side, mx, my] of list) {
+    ctx.drawImage(sp.canvas, ox + (mx - my - side) * s, oy + ((mx + my) / 2 - sp.top) * s, sp.canvas.width / SPRITE_SCALE * s, sp.canvas.height / SPRITE_SCALE * s);
+  }
+}
+
 function render(now) {
   resize();
   sim.refresh(); sizeWorld(); clampCam();
@@ -290,9 +398,15 @@ function render(now) {
   };
   ctx.imageSmoothingEnabled = cam.iso ? cam.zoom < 2 : small ? cam.zoom < 0.25 : cam.zoom < 1;
   const lap = cam.iso ? 0.5 / cam.zoom : 0; // turned pictures would show hairlines between them
+  const upright = cam.iso && !small ? [] : null; // close enough for buildings to stand up
   for (let dy = dy0; dy <= dy1; dy++) {
-    for (let dx = dx0; dx <= dx1; dx++) if (inView(dx, dy)) ctx.drawImage(picture(dy * sim.gw + dx, small, blink), dx * DPW, dy * DPH, DPW + lap, DPH + lap);
+    for (let dx = dx0; dx <= dx1; dx++) if (inView(dx, dy)) {
+      const pic = picture(dy * sim.gw + dx, small, blink);
+      ctx.drawImage(pic, dx * DPW, dy * DPH, DPW + lap, DPH + lap);
+      if (upright) upright.push(dy * sim.gw + dx);
+    }
   }
+  if (upright) { ctx.imageSmoothingEnabled = cam.zoom !== SPRITE_SCALE; drawBuildings(upright, s, ox, oy); mapTransform(); }
   // words stand upright whatever the ground does: drawn in screen pixels at a map point
   const words = (text, mx, my, offX, offY, fill, back) => {
     const [sx, sy] = toScreen(mx, my);
@@ -1107,6 +1221,37 @@ addEventListener("resize", () => { resize(); clampCam(); });
 setInterval(() => { roomDirty = true; }, 1000);
 
 // For the tests and the curious.
-window.mt = { sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+// For looking the buildings over: every kind, flat and standing, on one canvas.
+function buildingSheet() {
+  const kinds = [];
+  for (let t = 265; t <= 418; t += 9) kinds.push([t, 3]);
+  for (let t = 436; t <= 609; t += 9) kinds.push([t, 3]);
+  for (let t = 625; t <= 692; t += 9) kinds.push([t, 3]);
+  kinds.push([765, 3], [774, 3], [698, 4], [750, 4], [784, 4], [816, 4], [716, 6]);
+  for (let t = HOUSE_FIRST; t <= HOUSE_LAST; t++) kinds.push([t, 1]);
+  const c = document.createElement("canvas"), per = 10, cw = 200, chh = 250;
+  c.width = per * cw; c.height = Math.ceil(kinds.length / per) * chh;
+  const g = c.getContext("2d");
+  g.fillStyle = "#223"; g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingEnabled = false; g.fillStyle = "#fff"; g.font = "11px sans-serif";
+  kinds.forEach(([t, n], k) => {
+    const side = n * TILE, H = shapeOf(t, n), first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4);
+    for (let cc = 0; cc < n; cc++) for (let r = 0; r < n; r++) {
+      const id = first + r * n + cc, tx = (id & 15) * TILE, ty = (id >> 4) * TILE;
+      for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + cc * TILE) * 4); }
+    }
+    const x0 = (k % per) * cw, y0 = Math.floor(k / per) * chh;
+    const flat = document.createElement("canvas"); flat.width = flat.height = side;
+    flat.getContext("2d").putImageData(new ImageData(art, side, side), 0, 0);
+    g.drawImage(flat, x0 + 4, y0 + 14, Math.min(96, side), Math.min(96, side));
+    const made = sprite(art, H, side, 2), sc = document.createElement("canvas"); sc.width = made.width; sc.height = made.height;
+    sc.getContext("2d").putImageData(new ImageData(made.data, made.width, made.height), 0, 0);
+    const f = Math.min(1, 190 / made.width, 130 / made.height * 1);
+    g.drawImage(sc, x0 + 4, y0 + 114, made.width * f, made.height * f);
+    g.fillText(t + " z " + [...new Set(H)].filter((z) => z).join(","), x0 + 104, y0 + 24);
+  });
+  return c.toDataURL("image/png");
+}
+window.mt = { shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();
