@@ -166,14 +166,14 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  * The heights of a building somebody modelled by hand (the "Building modeller" page): boxes and
  * cylinders standing on the ground of the picture, each from a base up a height, under a flat,
  * pyramid (cone), ridged or domed roof. All in picture pixels.
- * @param {{shapes: Array}} model one building of the modeller's copied text
+ * @param {Array|{shapes: Array}} model one building's shapes (or the building as the modeller copies it out)
  * @returns {Uint8Array} as heights() gives, and with it by ground position G (wall heights),
  *   lift (the roof above the wall) and from (the roof's pixel in the picture)
  */
 export function modelHeights(model, side, maxZ = 60) {
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
   const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
-  const shapes = (model.shapes || []).slice(0, 64);
+  const shapes = (Array.isArray(model) ? model : model.shapes || []).slice(0, 64);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = x + 0.5, v = y + 0.5;
     let wall = 0, up = 0, start = 0, under = 0;
