@@ -75,6 +75,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #graphKey { margin: 8px 0; gap: 4px 12px; font-size: 13px; }
 #graphKey label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
 #graphKey i { width: 12px; height: 3px; display: inline-block; }
+#miniNear { white-space: nowrap; padding: 2px 8px; font-size: 12px; margin-left: auto; } #overlay { min-width: 0; }
 #mini { width: 100%; height: auto; display: block; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; touch-action: none; }
 #news { margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 13px; }
 #news li { padding: 1px 0; cursor: default; } #news li.at { cursor: pointer; } #news li.at:hover { color: var(--fg); }

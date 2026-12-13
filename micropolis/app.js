@@ -89,6 +89,7 @@ let room = null;            // { code, selfId, leave } while in a lobbylink room
 let myName = cleanText(params.get("name") || store.get("mt-name") || "", 20) || "Mayor " + (100 + Math.floor(Math.random() * 900));
 const peers = new Map();    // id -> { name, x, y, tool, at }
 const news = [];
+const seen = []; // the districts drawn in the last frame
 let soundOn = store.get("mt-sound") !== "0";
 let shakeUntil = 0;
 
@@ -246,6 +247,10 @@ function picture(d, small, blink) {
     p = { canvas, ctx: canvas.getContext("2d"), drawn: new Uint16Array(WORLD_W * WORLD_H).fill(0xffff), used: 0, small, cover: 0 };
     pictures.set(key, p);
   }
+  // Seen from far off, many districts are on the screen at once and each is a few pixels a tile: they take turns to be
+  // brought up to date, one a frame, or a busy world of cities slows the whole page to a crawl.
+  const turns = small ? Math.min(60, seen.length) : 0;
+  if (turns > 1 && p.used && (frameNo + d) % turns) { p.used = frameNo; return p.canvas; }
   p.used = frameNo;
   if (p.cover !== coverKey) { p.cover = coverKey; p.drawn.fill(0xffff); } // the snow or the puddles have changed: all of it again
   const map = sim.maps[d], drawn = p.drawn, g = p.ctx, src = small ? smallTiles : softTiles, diag = small ? diagSmall : diagTiles;
@@ -344,13 +349,9 @@ function resize() {
   if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
 }
 function clampCam() {
-  if (cam.iso) { // the middle of the view stays on the map
-    cam.x = Math.min(MAP_PW, Math.max(0, cam.x)); cam.y = Math.min(MAP_PH, Math.max(0, cam.y));
-    return;
-  }
-  const hw = vw / 2 / cam.zoom, hh = vh / 2 / cam.zoom;
-  cam.x = hw * 2 >= MAP_PW ? MAP_PW / 2 : Math.min(MAP_PW - hw, Math.max(hw, cam.x));
-  cam.y = hh * 2 >= MAP_PH ? MAP_PH / 2 : Math.min(MAP_PH - hh, Math.max(hh, cam.y));
+  // The middle of the view stays on the map, so the map's edge can come as far as the middle of the screen -- the user, 2026-12-13:
+  // "it would be nice to be able to scroll up to 50% off the edge to make it easier to click stuff in the center of the screen"
+  cam.x = Math.min(MAP_PW, Math.max(0, cam.x)); cam.y = Math.min(MAP_PH, Math.max(0, cam.y));
 }
 function zoomAt(sx, sy, z) {
   z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(minZoom(), z));
@@ -1159,7 +1160,7 @@ function render(now) {
   ctx.imageSmoothingEnabled = cam.iso ? cam.zoom < 2 : small ? cam.zoom < 0.25 : cam.zoom < 1;
   const lap = cam.iso ? 0.5 / cam.zoom : 0; // turned pictures would show hairlines between them
   const upright = cam.iso && !small ? [] : null; // close enough for buildings to stand up
-  const districtsInView = [];
+  const districtsInView = seen; seen.length = 0;
   updateLight();
   for (let dy = dy0; dy <= dy1; dy++) {
     for (let dx = dx0; dx <= dx1; dx++) if (inView(dx, dy)) {
@@ -1273,8 +1274,13 @@ function drawMini() {
   sim.refresh();
   const heap = sim.mod.HEAPU8, heap16 = sim.mod.HEAP16, gw = sim.gw;
   // one pixel a tile for a city; for a world, one pixel for 4 x 4 tiles, showing the most built-up of them
-  const step = isWorld() ? Math.max(1, Math.round(sim.tilesW / mini.width)) : 1;
-  const W = Math.floor(sim.tilesW / step), H = Math.floor(sim.tilesH / step);
+  // In a world the small map can show the district in view alone, a pixel a tile -- the user, 2026-12-13: "the pollution/crime
+  // graph is too zoomed out to see it... would be great if I could zoom in on it to only see ... the segment I was looking at"
+  const near = isWorld() && miniNear, fx = near ? (sim.focus % gw) * WORLD_W : 0, fy = near ? Math.floor(sim.focus / gw) * WORLD_H : 0;
+  const tw = near ? WORLD_W : sim.tilesW, th = near ? WORLD_H : sim.tilesH;
+  $("miniNear").hidden = !isWorld();
+  const step = Math.max(1, Math.round(tw / mini.width));
+  const W = Math.floor(tw / step), H = Math.floor(th / step);
   if (!miniData || miniData.width !== W || miniData.height !== H) {
     miniSmall.width = W; miniSmall.height = H;
     miniData = miniSmallCtx.createImageData(W, H);
@@ -1285,7 +1291,7 @@ function drawMini() {
   const states = bytes !== undefined || shorts !== undefined ? sim.maps.map((_, d) => sim.stateOf(d)) : null;
   for (let py = 0; py < H; py++) {
     for (let pxl = 0; pxl < W; pxl++) {
-      const X0 = pxl * step, Y0 = py * step, d = Math.floor(Y0 / WORLD_H) * gw + Math.floor(X0 / WORLD_W);
+      const X0 = fx + pxl * step, Y0 = fy + py * step, d = Math.floor(Y0 / WORLD_H) * gw + Math.floor(X0 / WORLD_W);
       const map = sim.maps[d], lx = X0 % WORLD_W, ly = Y0 % WORLD_H;
       let v = map[lx * WORLD_H + ly], x = lx, y = ly;
       for (let a = 0; a < step; a++) for (let b = 0; b < step; b++) {
@@ -1319,8 +1325,9 @@ function drawMini() {
   miniSmallCtx.putImageData(miniData, 0, 0);
   mctx.imageSmoothingEnabled = false;
   mctx.drawImage(miniSmall, 0, 0, mini.width, mini.height);
-  const k = mini.width / MAP_PW;
-  if (isWorld()) {
+  const k = mini.width / (tw * TILE), ax = fx * TILE, ay = fy * TILE; // map pixels to the small map's
+  miniBox = [ax, ay, tw * TILE, th * TILE];
+  if (isWorld() && !near) {
     mctx.strokeStyle = "#ffffff30"; mctx.lineWidth = 1;
     mctx.beginPath();
     for (let i = 1; i < sim.gw; i++) { const x = Math.round(i * DPW * k) + 0.5; mctx.moveTo(x, 0); mctx.lineTo(x, mini.height); }
@@ -1330,21 +1337,26 @@ function drawMini() {
   mctx.strokeStyle = "#fff"; mctx.lineWidth = 1;
   if (cam.iso) { // the view is a diamond on the map
     mctx.beginPath();
-    [[0, 0], [vw, 0], [vw, vh], [0, vh]].forEach(([cx, cy], i) => { const [mx, my] = toMap(cx, cy); if (i) mctx.lineTo(mx * k, my * k); else mctx.moveTo(mx * k, my * k); });
+    [[0, 0], [vw, 0], [vw, vh], [0, vh]].forEach(([cx, cy], i) => { const [mx, my] = toMap(cx, cy); if (i) mctx.lineTo((mx - ax) * k, (my - ay) * k); else mctx.moveTo((mx - ax) * k, (my - ay) * k); });
     mctx.closePath(); mctx.stroke();
   } else {
-    mctx.strokeRect(Math.round((cam.x - vw / 2 / cam.zoom) * k) + 0.5, Math.round((cam.y - vh / 2 / cam.zoom) * k) + 0.5,
+    mctx.strokeRect(Math.round((cam.x - vw / 2 / cam.zoom - ax) * k) + 0.5, Math.round((cam.y - vh / 2 / cam.zoom - ay) * k) + 0.5,
       Math.max(3, Math.round(vw / cam.zoom * k)), Math.max(3, Math.round(vh / cam.zoom * k)));
   }
   for (const [id, p] of peers) {
     if (!p.on) continue;
     mctx.fillStyle = colorOf(id);
-    mctx.fillRect(Math.round(p.x * TILE * k) - 2, Math.round(p.y * TILE * k) - 2, 5, 5);
+    mctx.fillRect(Math.round((p.x * TILE - ax) * k) - 2, Math.round((p.y * TILE - ay) * k) - 2, 5, 5);
   }
 }
+let miniNear = false, miniBox = [0, 0, 1, 1]; // the part of the map the small map shows, in map pixels: x, y, width, height
+try { miniNear = localStorage.getItem("mt-mini-near") === "1"; } catch { /* no storage */ }
+function showMiniNear() { const b = $("miniNear"); b.textContent = miniNear ? "Whole world" : "This district"; b.title = miniNear ? "Show the whole world on the small map" : "Show only the district in view on the small map, larger"; }
+showMiniNear();
+$("miniNear").addEventListener("click", () => { miniNear = !miniNear; try { localStorage.setItem("mt-mini-near", miniNear ? "1" : "0"); } catch { /* no storage */ } showMiniNear(); drawMini(); });
 function miniGo(e) {
   const [x, y] = within(mini, e);
-  cam.x = x / mini.offsetWidth * MAP_PW; cam.y = y / mini.offsetHeight * MAP_PH;
+  cam.x = miniBox[0] + x / mini.offsetWidth * miniBox[2]; cam.y = miniBox[1] + y / mini.offsetHeight * miniBox[3];
   clampCam();
 }
 mini.addEventListener("pointerdown", (e) => { mini.setPointerCapture(e.pointerId); miniGo(e); });
@@ -1850,6 +1862,9 @@ function onSimEvent(kind, a, b, c, d, text, actor, dist) {
       if (actor && !mine) break; // "not enough funds" is for the one who tried
       // an empty district's advice ("more residential zones needed") is noise, unless it is the one in view
       if (!actor && isWorld() && dist !== sim.focus && sim.stateOf(dist)[S.POP] === 0) break;
+      // With many cities going, the news is of the ones on the screen (zoomed far out: of the one in the middle) -- the user,
+      // 2026-12-13: "maybe it should only show log messages for cities which you're directly looking at"
+      if (!actor && isWorld() && dist !== sim.focus && (seen.length > 4 || !seen.includes(dist))) break;
       const msg = MESSAGES[a - 1];
       if (msg && msg !== "x") addNews(msg, b, c, actor ? -1 : dist);
       if (msg && msg !== "x" && actor && phone.on) banner(msg, 2200); // a phone's news line is short or not there
