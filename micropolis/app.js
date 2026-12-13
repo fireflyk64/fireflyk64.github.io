@@ -5,6 +5,7 @@
 
 import { heights, modelHeights, sprite } from "./upright.js";
 import { MODELS } from "./models.js";
+import { phone, lookAtPhone, within, toolRail, fullScreenButton, askInstead } from "./phone.js";
 import { Sim, S, EV, TOOL, TOOL_SIZE, TOOL_COST, WORLD_W, WORLD_H, bytesToBase64, CITY_FILE_BYTES, CITY_FILE_BYTES_MOP, MACBINARY_BYTES, base64ToBytes } from "./sim.js";
 import { Session } from "./session.js";
 import { joinRoom, CODE_RE } from "./net.js";
@@ -182,12 +183,12 @@ const toMap = (sx, sy) => { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2)
 function camPut(mx, my, sx, sy) { const [dx, dy] = unproject(sx - vw / 2, sy - vh / 2); cam.x = mx - dx; cam.y = my - dy; }
 function setIso(on) {
   const follow = byKeys && handSeen();
-  cam.iso = !!on;
+  cam.iso = phone.on || !!on; // a phone's view is always the angled one
   const box = document.getElementById("isoBox");
   if (box) box.checked = cam.iso;
   const sky = document.getElementById("skyTop");
   if (sky) sky.hidden = !cam.iso; // the sky is the angled view's
-  try { localStorage.setItem("mt-iso", cam.iso ? "1" : "0"); } catch { /* no storage */ }
+  try { if (!phone.on) localStorage.setItem("mt-iso", cam.iso ? "1" : "0"); } catch { /* no storage */ }
   cam.zoom = Math.max(minZoom(), cam.zoom);
   clampCam();
   if (follow) followPointer(); // the keys' pointer stays in view
@@ -195,6 +196,7 @@ function setIso(on) {
 const ZOOMS = [0.03125, 0.046875, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 // far enough out to see all of it; at an angle the map is twice as wide on the screen
 const minZoom = () => (isWorld() ? (cam.iso ? 0.03125 : 0.0625) : cam.iso ? 0.125 : 0.25);
+const PHONE_ZOOM = 1.5; // a tile is 48 x 24 then, which a finger can hit
 let worldKey = "";
 // The size of the world can change under us: a new city, a loaded one, the room's.
 function sizeWorld() {
@@ -210,6 +212,7 @@ function sizeWorld() {
     cam.x = MAP_PW / 2; cam.y = MAP_PH / 2;
     if (!first) cam.zoom = 1;
   }
+  if (phone.on) cam.zoom = PHONE_ZOOM;
 }
 // The district under the middle of the view: the one the bar and the dialogs speak of.
 function focusDistrict() {
@@ -219,9 +222,8 @@ function focusDistrict() {
 let dpr = 1, vw = 1, vh = 1;
 
 function resize() {
-  dpr = Math.min(3, window.devicePixelRatio || 1);
-  const r = view.getBoundingClientRect();
-  vw = Math.max(1, Math.round(r.width)); vh = Math.max(1, Math.round(r.height));
+  dpr = Math.min(phone.on ? 2 : 3, window.devicePixelRatio || 1);
+  vw = Math.max(1, view.clientWidth); vh = Math.max(1, view.clientHeight); // its own pixels: the page may be turned
   const w = Math.round(vw * dpr), h = Math.round(vh * dpr);
   if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
 }
@@ -910,7 +912,14 @@ function render(now) {
     ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
     words(p.name || "Player " + id, rx * TILE, ry * TILE, 3, -1, "#111", colorOf(id));
   }
-  if (hand.over && (tool !== PAN || byKeys)) {
+  if (plan) { // what the finger on the screen will build when it is lifted
+    ctx.lineWidth = lw; ctx.strokeStyle = plan.bad ? "#ff5a4d" : "#fff"; ctx.fillStyle = plan.bad ? "#ff5a4d66" : "#ffffff55";
+    for (const [x, y] of plan.path) {
+      const [rx, ry, n] = toolRect(tool, x, y);
+      ctx.fillRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
+      ctx.strokeRect(rx * TILE, ry * TILE, n * TILE, n * TILE);
+    }
+  } else if (hand.over && (tool !== PAN || byKeys)) {
     const [rx, ry, n] = toolRect(tool, hand.tx, hand.ty);
     const bad = spansBorder(rx, ry, n) || now - refusedAt < 400;
     if (byKeys) { // nothing else on the screen says where the keys' pointer is: a dark edge round it, and a ring when it is tiny
@@ -1022,8 +1031,8 @@ function drawMini() {
   }
 }
 function miniGo(e) {
-  const r = mini.getBoundingClientRect();
-  cam.x = (e.clientX - r.left) / r.width * MAP_PW; cam.y = (e.clientY - r.top) / r.height * MAP_PH;
+  const [x, y] = within(mini, e);
+  cam.x = x / mini.offsetWidth * MAP_PW; cam.y = y / mini.offsetHeight * MAP_PH;
   clampCam();
 }
 mini.addEventListener("pointerdown", (e) => { mini.setPointerCapture(e.pointerId); miniGo(e); });
@@ -1041,6 +1050,7 @@ const TOOL_KEYS = {
 };
 const HOLD_MS = 350;
 let beforeDozer = PAN, dozerDown = 0;
+let plan = null;      // a finger on the map with a tool: what it will build (below)
 let byKeys = false;   // the arrow keys, not the mouse, moved the pointer last
 let refusedAt = -1e9; // when the city last refused what I tried to build: the outline turns red for a moment
 const hand = { over: false, tx: 0, ty: 0, sentAt: 0, sx: -1, sy: -1, stool: -2, son: false };
@@ -1064,6 +1074,24 @@ for (const [id, icon, label] of TOOLS) {
   box.addEventListener("change", () => { setIso(box.checked); box.blur(); });
   label.append(box, " Isometric");
   toolsEl.append(label);
+  // Not in the help: double click the word, so that it is highlighted, and type "fund" for $10,000 (the original
+  // game's cheat; the user, 2026-12-12). While it is highlighted those letters pick no tools; another key or a click ends it.
+  const WORD = "fund";
+  let typed = -1; // letters of the word so far, -1: not listening
+  const end = () => { if (typed < 0) return; typed = -1; getSelection().removeAllRanges(); };
+  label.addEventListener("dblclick", () => { typed = 0; getSelection().selectAllChildren(label); });
+  addEventListener("pointerdown", end, true);
+  addEventListener("blur", end);
+  addEventListener("keydown", (e) => {
+    if (typed < 0 || e.key === "Shift" || e.key === "CapsLock") return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== WORD[typed]) { end(); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat || ++typed < WORD.length) return;
+    typed = 0; // again, if you like
+    if (!session.had) return;
+    session.submit(["gift"]);
+    banner("$10,000", 2000);
+  }, true);
 }
 // The tools by keys: Enter or Space with the hand comes here (below); arrows go from button to button,
 // Enter or Space picks, Esc goes back to the map with the tool as it was.
@@ -1085,8 +1113,16 @@ toolsEl.addEventListener("keydown", (e) => {
 const toolText = (id) => TOOLS.find((x) => x[0] === id)[2] + (id >= 0 && TOOL_COST[id] ? " · $" + TOOL_COST[id] : "");
 toolsEl.addEventListener("focusin", (e) => { if (e.target.dataset.tool) $("toolInfo").textContent = toolText(+e.target.dataset.tool); });
 toolsEl.addEventListener("focusout", () => { $("toolInfo").textContent = toolText(tool); });
+const rail = toolRail($("rail"), [
+  ["Move the map", [PAN]], ["Bulldozer", [TOOL.BULLDOZER]], ["Zones", [TOOL.RESIDENTIAL, TOOL.COMMERCIAL, TOOL.INDUSTRIAL]],
+  ["Roads, rails, power lines", [TOOL.ROAD, TOOL.WIRE, TOOL.RAILROAD]],
+  ["Services", [TOOL.POLICESTATION, TOOL.FIRESTATION, TOOL.PARK, TOOL.STADIUM]],
+  ["Power and ports", [TOOL.COALPOWER, TOOL.NUCLEARPOWER, TOOL.SEAPORT, TOOL.AIRPORT]],
+], (id) => { const t = TOOLS.find((x) => x[0] === id); return { icon: t[1], label: t[2], cost: id >= 0 ? TOOL_COST[id] : 0 }; }, (id) => setTool(id), PAN);
 function setTool(id) {
   tool = id;
+  plan = null; $("planTip").hidden = true;
+  rail.sync(id);
   for (const b of toolsEl.children) b.classList.toggle("on", +b.dataset.tool === id);
   view.classList.toggle("pan", id === PAN);
   $("toolInfo").textContent = toolText(id);
@@ -1098,13 +1134,13 @@ const pointers = new Map(); // pointerId -> { x, y }
 let drag = null;            // { kind: "pan"|"tool", ... }
 let pinch = null;
 
-const local = (e) => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const local = (e) => within(view, e);
 const tileAt = (sx, sy) => { const [mx, my] = toMap(sx, sy); return [Math.floor(mx / TILE), Math.floor(my / TILE)]; };
 const onMap = (tx, ty) => tx >= 0 && ty >= 0 && tx < sim.tilesW && ty < sim.tilesH;
 
 function useTool(tx, ty, first, from) {
   if (!onMap(tx, ty) || !session.had) return;
-  if (tool === TOOL.QUERY) { if (first) { queryAt = { tx, ty }; sim.query(tx, ty); } return; }
+  if (tool === TOOL.QUERY) { if (first) ask(tx, ty); return; }
   if (first) session.submit(["t", tool, tx, ty, tx, ty, 1]);
   else session.submit(["t", tool, from[0], from[1], tx, ty, 0]);
 }
@@ -1115,6 +1151,8 @@ view.addEventListener("pointerdown", (e) => {
   view.focus();
   const [sx, sy] = local(e);
   setByKeys(false);
+  fling = null; rail.close();
+  if (phone.on && document.body.classList.contains("side")) return; // this touch only closes the panel
   pointers.set(e.pointerId, { x: sx, y: sy });
   try { view.setPointerCapture(e.pointerId); } catch { /* gone */ }
   $("zone").hidden = true;
@@ -1122,10 +1160,11 @@ view.addEventListener("pointerdown", (e) => {
     const [a, b] = [...pointers.values()];
     const [pmx, pmy] = toMap((a.x + b.x) / 2, (a.y + b.y) / 2);
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom, mx: pmx, my: pmy };
-    drag = null;
+    drag = null; dropPlan(); // and a finger that was about to build does not
     return;
   }
   if (pointers.size > 2) return;
+  if (e.pointerType === "touch") { touchDown(sx, sy); return; }
   const panning = tool === PAN || e.button === 1 || e.button === 2;
   if (panning) {
     const [dmx, dmy] = toMap(sx, sy);
@@ -1156,8 +1195,9 @@ view.addEventListener("pointermove", (e) => {
     clampCam();
     return;
   }
+  if (e.pointerType === "touch") { if (p) touchMove(sx, sy); return; }
   const [tx, ty] = tileAt(sx, sy);
-  hand.over = e.pointerType !== "touch" || !!drag;
+  hand.over = true;
   hand.tx = tx; hand.ty = ty;
   if (!drag) return;
   if (drag.kind === "pan") {
@@ -1169,9 +1209,142 @@ view.addEventListener("pointermove", (e) => {
   }
 });
 function pointerEnd(e) {
-  pointers.delete(e.pointerId);
+  const had = pointers.delete(e.pointerId);
+  if (had && e.pointerType === "touch") touchUp(e.type === "pointerup");
   if (pointers.size < 2) pinch = null;
   if (pointers.size === 0) { drag = null; view.classList.remove("panning"); if (e.pointerType === "touch") hand.over = false; }
+}
+
+// ---- fingers
+//
+// With the hand, a finger drags the map (which glides on when let go) and a tap asks what is there. With a tool
+// the finger first shows what it will build, and builds when it is lifted, so that there is time to aim, and a
+// second finger (which moves and zooms the map) calls it off. A building is shown above the finger once the
+// finger has moved or stayed, as it would be under it; a tap builds where it taps. Roads, rails and lines run
+// straight from where the finger came down, with one corner; the bulldozer and parks follow the finger.
+const TAP_PX = 10, STAY_MS = 220, LIFT_PX = 64, LIFT_MS = 120;
+const STRAIGHT = [TOOL.ROAD, TOOL.RAILROAD, TOOL.WIRE];
+const WATER_COST = { [TOOL.ROAD]: 50, [TOOL.RAILROAD]: 100, [TOOL.WIRE]: 25 }; // a bridge, a tunnel, a cable: connect.cpp
+let fling = null; // the map gliding on: screen px a ms
+
+function dropPlan() { plan = null; $("planTip").hidden = true; hand.over = false; }
+function touchDown(sx, sy) {
+  const now = performance.now();
+  if (tool === PAN) {
+    const [mx, my] = toMap(sx, sy);
+    drag = { kind: "pan", mx, my, tap: { x: sx, y: sy, at: now }, trail: [[now, sx, sy]] };
+    return;
+  }
+  if (!onMap(...tileAt(sx, sy))) return;
+  plan = { x: sx, y: sy, x0: sx, y0: sy, at: now, liftAt: 0, from: tileAt(sx, sy), path: [], across: null, bad: false, cost: 0 };
+  thinkPlan(now, 0);
+}
+function touchMove(sx, sy) {
+  if (plan) { plan.x = sx; plan.y = sy; return; } // frame() does the rest
+  if (!drag || drag.kind !== "pan") return;
+  if (drag.tap) {
+    if (Math.hypot(sx - drag.tap.x, sy - drag.tap.y) < TAP_PX) return;
+    drag.tap = null;
+    [drag.mx, drag.my] = toMap(sx, sy); // from here, without a jump
+  }
+  drag.trail.push([performance.now(), sx, sy]);
+  if (drag.trail.length > 8) drag.trail.shift();
+  camPut(drag.mx, drag.my, sx, sy);
+  clampCam();
+}
+/** A finger left the screen; lifted, or taken away by the phone (a call, a gesture of its own). */
+function touchUp(lifted) {
+  const now = performance.now();
+  if (pointers.size === 1 && pinch) { // one of two: the other goes on moving the map
+    const [q] = pointers.values(), [mx, my] = toMap(q.x, q.y);
+    drag = { kind: "pan", mx, my, tap: null, trail: [[now, q.x, q.y]] };
+    return;
+  }
+  if (pointers.size) return;
+  if (plan) {
+    if (lifted) { thinkPlan(now, 0); buildPlan(); }
+    dropPlan();
+  } else if (lifted && drag && drag.kind === "pan") {
+    if (drag.tap) { if (now - drag.tap.at < 500) ask(...tileAt(drag.tap.x, drag.tap.y)); return; }
+    const end = drag.trail[drag.trail.length - 1][0], t = now - end < 120 ? drag.trail.filter((s) => end - s[0] < 100) : []; // held still before it was lifted: no glide
+    if (t.length < 2) return;
+    const a = t[0], b = t[t.length - 1], dt = Math.max(8, b[0] - a[0]), vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt;
+    if (Math.hypot(vx, vy) > 0.15) fling = { vx, vy };
+  }
+}
+function ask(tx, ty) { if (onMap(tx, ty) && session.had) { queryAt = { tx, ty }; sim.query(tx, ty); } }
+
+/** May something be built on this tile? As the engine decides it (tool.cpp: prepareBuildingSite, tally). */
+function free(x, y, bulldozes) {
+  if (!onMap(x, y)) return false;
+  const t = sim.tile(x, y) & LOMASK;
+  return t === 0 || (bulldozes && ((t >= 5 && t <= 47) || (t >= 210 && t <= 220) || (t >= 860 && t <= 869)));
+}
+/** Work out what the finger means now. */
+function thinkPlan(now, dt) {
+  const p = plan;
+  if (!p) return;
+  if (!p.liftAt && (Math.hypot(p.x - p.x0, p.y - p.y0) > TAP_PX || now - p.at > STAY_MS)) p.liftAt = now;
+  if (p.liftAt && dt) { // near an edge, and going that way, the map comes along
+    const L = phone.on ? $("rail").offsetLeft + $("rail").offsetWidth : 0, T = phone.on ? $("top").offsetHeight : 0, m = 44, away = 24;
+    const u = p.x < L + m && p.x < p.x0 - away ? -1 : p.x > vw - m && p.x > p.x0 + away ? 1 : 0;
+    const w = p.y < T + m && p.y < p.y0 - away ? -1 : p.y > vh - m && p.y > p.y0 + away ? 1 : 0;
+    if (u || w) { const [dx, dy] = unproject(u * 0.4 * dt, w * 0.4 * dt); cam.x += dx; cam.y += dy; clampCam(); }
+  }
+  const n = TOOL_SIZE[tool], lift = n > 1 && p.liftAt ? LIFT_PX * Math.min(1, (now - p.liftAt) / LIFT_MS) : 0;
+  let [tx, ty] = p.liftAt ? tileAt(p.x, p.y - lift) : p.from; // a tap is where it came down
+  tx = Math.min(sim.tilesW - 1, Math.max(0, tx)); ty = Math.min(sim.tilesH - 1, Math.max(0, ty));
+  const [fx, fy] = p.from;
+  if (n > 1 || tool === TOOL.QUERY) {
+    const [rx, ry] = toolRect(tool, tx, ty), dozes = !!sim.st[S.AUTO_BULLDOZE];
+    p.path = [[tx, ty]]; p.cost = TOOL_COST[tool];
+    p.bad = tool !== TOOL.QUERY && spansBorder(rx, ry, n);
+    if (tool !== TOOL.QUERY) for (let i = 0; i < n && !p.bad; i++) for (let j = 0; j < n; j++) if (!free(rx + i, ry + j, dozes)) { p.bad = true; break; }
+  } else if (STRAIGHT.includes(tool)) {
+    let dx = tx - fx, dy = ty - fy;
+    if (Math.abs(dy) * 6 <= Math.abs(dx)) dy = 0; else if (Math.abs(dx) * 6 <= Math.abs(dy)) dx = 0; // a finger is not a ruler
+    if (!dx && !dy) p.across = null; else if (p.across === null) p.across = Math.abs(dx) >= Math.abs(dy); // the way it set out
+    p.path = [[fx, fy]];
+    const go = (sx, sy, k) => { for (let i = 0; i < k; i++) { const [x, y] = p.path[p.path.length - 1]; p.path.push([x + sx, y + sy]); } };
+    if (p.across) { go(Math.sign(dx), 0, Math.abs(dx)); go(0, Math.sign(dy), Math.abs(dy)); }
+    else { go(0, Math.sign(dy), Math.abs(dy)); go(Math.sign(dx), 0, Math.abs(dx)); }
+    p.cost = 0;
+    for (const [x, y] of p.path) { const t = sim.tile(x, y) & LOMASK; p.cost += t >= 2 && t <= 4 ? WATER_COST[tool] : TOOL_COST[tool]; }
+  } else {
+    if (!p.path.length) p.path.push([fx, fy]);
+    let [x, y] = p.path[p.path.length - 1];
+    while ((x !== tx || y !== ty) && p.path.length < 1500) { if (Math.abs(tx - x) >= Math.abs(ty - y)) x += Math.sign(tx - x); else y += Math.sign(ty - y); p.path.push([x, y]); }
+    p.cost = new Set(p.path.map((q) => q.join())).size * TOOL_COST[tool];
+  }
+  const end = p.path[p.path.length - 1];
+  hand.over = true; hand.tx = end[0]; hand.ty = end[1]; // the others see where
+  const tip = $("planTip");
+  tip.hidden = !p.liftAt || tool === TOOL.QUERY;
+  if (tip.hidden) return;
+  tip.textContent = p.bad ? "Not here" : (n === 1 && p.path.length > 1 ? "~" : "") + "$" + p.cost.toLocaleString("en-US");
+  tip.classList.toggle("bad", p.bad);
+  tip.style.left = Math.min(vw - 50, Math.max(50, p.x)) + "px";
+  tip.style.top = Math.max(50, p.y - (n > 1 ? LIFT_PX + 24 * n * cam.zoom / 2 + 34 : 74)) + "px";
+}
+function buildPlan() {
+  const path = plan.path, put = (a, b, first) => session.submit(["t", tool, a[0], a[1], b[0], b[1], first]);
+  if (tool === TOOL.QUERY) { ask(...path[0]); return; }
+  if (!session.had) return;
+  put(path[0], path[0], 1);
+  for (let i = 0, j; i < path.length - 1; i = j) { // a run of tiles in one direction is one command
+    const dx = path[i + 1][0] - path[i][0], dy = path[i + 1][1] - path[i][1];
+    for (j = i + 1; j + 1 < path.length && path[j + 1][0] - path[j][0] === dx && path[j + 1][1] - path[j][1] === dy;) j++;
+    put(path[i], path[j], 0);
+  }
+  try { navigator.vibrate?.(plan.bad ? [12, 40, 12] : 10); } catch { /* not here */ }
+}
+function glide(dt) {
+  if (!fling) return;
+  const [dx, dy] = unproject(-fling.vx * dt, -fling.vy * dt), was = cam.x + cam.y * 7919;
+  cam.x += dx; cam.y += dy; clampCam();
+  const k = Math.exp(-dt / 320);
+  fling.vx *= k; fling.vy *= k;
+  if (Math.hypot(fling.vx, fling.vy) < 0.02 || cam.x + cam.y * 7919 === was) fling = null;
 }
 view.addEventListener("pointerup", pointerEnd);
 view.addEventListener("pointercancel", pointerEnd);
@@ -1367,6 +1540,7 @@ function onSimEvent(kind, a, b, c, d, text, actor, dist) {
       if (!actor && isWorld() && dist !== sim.focus && sim.stateOf(dist)[S.POP] === 0) break;
       const msg = MESSAGES[a - 1];
       if (msg && msg !== "x") addNews(msg, b, c, actor ? -1 : dist);
+      if (msg && msg !== "x" && actor && phone.on) banner(msg, 2200); // a phone's news line is short or not there
       break;
     }
     case EV.SOUND: {
@@ -1436,8 +1610,8 @@ $("stage").addEventListener("pointerdown", () => document.body.classList.remove(
 // ---------------------------------------------------------------- dialogs
 
 const focused = (el) => document.activeElement === el;
-for (const d of document.querySelectorAll("dialog")) d.addEventListener("toggle", () => { $("zone").hidden = true; });
-for (const b of document.querySelectorAll("#side button")) b.addEventListener("click", () => { $("zone").hidden = true; });
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("toggle", () => { $("zone").hidden = true; if (phone.on) d.scrollTop = 0; }); // its Done button, focused, would scroll a small one to the end
+for (const b of document.querySelectorAll("#side button")) b.addEventListener("click", () => { $("zone").hidden = true; if (phone.on && b.id.endsWith("Btn")) document.body.classList.remove("side"); });
 function drawBudget() {
   if (!$("budgetDlg").open) return;
   const st = sim.st;
@@ -1745,7 +1919,7 @@ function onPeerMessage(from, msg) {
     if (saidAt.size > 64) saidAt.clear();
     saidAt.set(from, now);
     addChat(from, cleanText(msg.n, 20) || "Player " + from, text);
-    if (!document.body.classList.contains("side") && matchMedia("(max-width: 820px)").matches) banner(text, 4000);
+    if (!document.body.classList.contains("side") && (phone.on || matchMedia("(max-width: 820px)").matches)) banner(text, 4000);
     return;
   }
   if (msg.t !== "p") return;
@@ -1820,6 +1994,14 @@ function drawRoom() {
   if (!ok) session.submit(["gen", randomSeed(), 0, "Micropolis"]);
   session.submit(["speed", 2]);
 }
+layOut();
+{ // a phone's own ways
+  fullScreenButton($("fullBtn"));
+  for (const type of ["gesturestart", "dblclick"]) document.addEventListener(type, (e) => { if (phone.on) e.preventDefault(); }); // the page itself does not zoom
+  askInstead($("name"), "Your name", (i) => i.dispatchEvent(new Event("change")));
+  askInstead($("code"), "Room", () => join());
+  askInstead($("say"), "Say to the room", (i) => i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })));
+}
 sim.refresh(); sizeWorld(); // place the view now: once the page is up, only a change of world moves it
 
 // ---------------------------------------------------------------- the clocks
@@ -1838,6 +2020,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   keyPan(Math.min(100, now - lastFrame));
   keyStep(now, Math.min(100, now - lastFrame));
+  glide(Math.min(100, now - lastFrame));
+  thinkPlan(now, Math.min(100, now - lastFrame));
   lastFrame = now;
   render(now);
   sendHand(now);
@@ -1851,7 +2035,14 @@ function frame(now) {
 requestAnimationFrame(frame);
 addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow("mt-city", true); });
 addEventListener("pagehide", () => saveNow("mt-city", true));
-addEventListener("resize", () => { resize(); clampCam(); });
+function layOut() {
+  if (lookAtPhone()) {
+    $("zone").hidden = true; dropPlan(); pointers.clear(); drag = pinch = null;
+    if (phone.on) setIso(true);
+  }
+  resize(); clampCam();
+}
+addEventListener("resize", layOut);
 setInterval(() => { roomDirty = true; }, 1000);
 
 // For the tests and the curious.
@@ -1886,6 +2077,6 @@ function buildingSheet() {
   });
   return c.toDataURL("image/png");
 }
-window.mt = { get tool() { return tool; }, get byKeys() { return byKeys; }, hand, sounds, light, setSky, setWeather, setNormals(on) { showNormals = !!on; }, normalsOf(t, n) { const H = shapeOf(t, n), side = n * TILE, first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE; for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4); } } const m = sprite(art, H, side, SPRITE_SCALE, !exactArt); return { width: m.width, height: m.height, colour: m.data, normal: m.normal, windows: m.glow }; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
+window.mt = { get tool() { return tool; }, get byKeys() { return byKeys; }, get plan() { return plan; }, phone, project, hand, sounds, light, setSky, setWeather, setNormals(on) { showNormals = !!on; }, normalsOf(t, n) { const H = shapeOf(t, n), side = n * TILE, first = n === 1 ? t : t - n - 1, art = new Uint8ClampedArray(side * side * 4); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = first + r * n + c, tx = (id & 15) * TILE, ty = (id >> 4) * TILE; for (let y = 0; y < TILE; y++) { const from = ((ty + y) * tilesImg.width + tx) * 4; art.set(sheet.subarray(from, from + TILE * 4), ((r * TILE + y) * side + c * TILE) * 4); } } const m = sprite(art, H, side, SPRITE_SCALE, !exactArt); return { width: m.width, height: m.height, colour: m.data, normal: m.normal, windows: m.glow }; }, trains, setExactArt, shapeOf, boxSprites, buildingSheet, sim, session, S, TOOL, cam, goTo, setTool, setIso, toScreen, toMap, join, leave, distName, saveNow, get room() { return room; }, peers, news, chatLog };
 
 if ($("code").value) join();

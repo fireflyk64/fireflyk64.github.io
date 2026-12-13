@@ -1,0 +1,11 @@
+{
+  "name": "Micropolis Together",
+  "short_name": "Micropolis",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14181c",
+  "theme_color": "#14181c",
+  "icons": [{ "src": "img/icon_city.png", "sizes": "128x128", "type": "image/png" }]
+}

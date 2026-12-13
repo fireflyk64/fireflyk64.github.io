@@ -186,6 +186,7 @@ export class Sim {
           return !!ok;
         }
         case "world": m._mp_set_world(int(cmd[1], 0, 0x7fffffff), int(cmd[2], 0, 0x7fffffff)); return true; // funds, date
+        case "gift": m._mp_gift(10000); return true; // dollars; the amount is not for the page that sends it to say
         case "load": { // base64 of a .cty file, seed, scenario, name
           if (typeof cmd[1] !== "string" || cmd[1].length > 70000) return false;
           let bytes;
