@@ -907,7 +907,7 @@ function stand(depth, kind, a, b, c, d, e) {
   standingCount++;
 }
 const MAX_STANDING = 20000; // things drawn standing in one frame
-const POLE_HEIGHT = 9, CONDBIT = 0x4000, BRIDGE_HEIGHT = 4, SPRITE_SHIP = 4;
+const POLE_HEIGHT = 9, CONDBIT = 0x4000, BRIDGE_HEIGHT = 4, SPRITE_SHIP = 4, SPRITE_TORNADO = 6;
 const carList = [];
 // A road over water is tiles 64 (east-west) and 65 (north-south), and the same with traffic on them. When a ship comes the game
 // swings a drawbridge open: two leaves (828 and 830, or 948 and 950) with open water between, the other tiles being only the
@@ -964,6 +964,11 @@ function drawBuildings(districts, s, ox, oy, now) {
   const ships = sim.sprites();
   for (let k = 0; k < ships.n; k++) {
     const o = k * 8;
+    if (ships.w[o] === SPRITE_TORNADO) { // the foot of its flat picture is where it touches the ground
+      const mx = ships.w[o + 2] + ships.w[o + 4] + 24, my = ships.w[o + 3] + ships.w[o + 5] + 40;
+      if (standingCount < MAX_STANDING && onScreen(mx, my, 100 * cam.zoom)) stand(my - mx + 1, 5, mx, my);
+      continue;
+    }
     if (ships.w[o] !== SPRITE_SHIP) continue;
     const mx = ships.w[o + 2] + ships.w[o + 4] + 24, my = ships.w[o + 3] + ships.w[o + 5] + 24;
     if (standingCount < MAX_STANDING && onScreen(mx, my, 48 * cam.zoom)) stand(my - mx, 4, mx, my, ships.w[o + 1]);
@@ -1081,6 +1086,35 @@ function drawBuildings(districts, s, ox, oy, now) {
       prism([at(20, 0), at(12, 5), at(-16, 5), at(-19, 3), at(-19, -3), at(-16, -5), at(12, -5)], 0, 4, "#2b3a55", "#c9ced6");
       prism([at(-2, 3.5), at(-13, 3.5), at(-13, -3.5), at(-2, -3.5)], 4, 9, "#e9ecef", "#ffffff");
       prism([at(-6, 1.5), at(-9, 1.5), at(-9, -1.5), at(-6, -1.5)], 9, 13, "#c0392b", "#7d2219");
+    } else if (it[1] === 5) { // a tornado: a funnel of rings, narrow at the ground and wide in the cloud, that sways and turns
+      // -- the user, 2026-12-13: "the tornado is only 2d not 3d"
+      const mx = it[2], my = it[3], t = now / 1000, H = 70, N = 40;
+      const ring = (x, y, z, r) => { const c = P(x, y, z); ctx.beginPath(); ctx.ellipse(c[0], c[1], r * 1.414 * s, r * 0.707 * s, 0, 0, 6.2832); };
+      const grey = (v) => { const h = Math.round(v).toString(16).padStart(2, "0"); return tone("#" + h + h + h); };
+      ctx.globalAlpha = 0.35; ctx.fillStyle = "#14161c"; ring(mx, my, 0, 9); ctx.fill(); // its shadow and the dust at its foot
+      ctx.globalAlpha = 0.85;
+      for (let i = 0; i < N; i++) {
+        const f = i / (N - 1), z = f * H, r = 2.2 + 3 * f + 15 * f * f;
+        const x = mx + Math.sin(t * 2.3 + f * 5) * 6 * f, y = my + Math.cos(t * 1.9 + f * 4) * 6 * f; // the top sways more than the foot
+        ctx.fillStyle = grey(96 + 70 * f); ring(x, y, z, r); ctx.fill();
+        // bands across it -- the user, 2026-12-13: "add more horizontal lines texture to the whirlwind": the near edge of
+        // every ring, dark and light by turns, and darker and paler streaks going round
+        const c = P(x, y, z), a = t * 7 + i * 0.9, rx = r * 1.414 * s, ry = r * 0.707 * s;
+        ctx.lineWidth = Math.max(0.6, 0.5 * s);
+        ctx.strokeStyle = grey((i % 3 ? 78 : 132) + 60 * f);
+        ctx.beginPath(); ctx.ellipse(c[0], c[1], rx, ry, 0, 0.15, 2.99); ctx.stroke();
+        ctx.lineWidth = Math.max(1, 1.1 * s);
+        ctx.strokeStyle = grey(52 + 50 * f);
+        ctx.beginPath(); ctx.ellipse(c[0], c[1], rx, ry, 0, a, a + 1.3); ctx.stroke();
+        ctx.strokeStyle = grey(150 + 70 * f);
+        ctx.beginPath(); ctx.ellipse(c[0], c[1], rx, ry, 0, a + 2.6, a + 3.3); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = tone("#3b3026"); // what it has picked up
+      for (let k = 0; k < 9; k++) {
+        const a = t * (4 + (k % 3)) + k * 2.1, r = 6 + (k * 5) % 9, c = P(mx + Math.cos(a) * r, my + Math.sin(a) * r, 2 + (k * 7) % 16 + Math.sin(t * 3 + k) * 2);
+        ctx.fillRect(c[0] - s, c[1] - s, 2 * s, 2 * s);
+      }
     } else { // a train car: a long low box with a row of windows; the cars at the two ends are cabs with sloping noses
       const mx = it[2], my = it[3], hx = it[4], hy = it[5], end = it[6].endsWith("!") ? 1 : it[6].endsWith("?") ? -1 : 0, colour = end ? it[6].slice(0, -1) : it[6];
       const L = 6.2, W = 2.8, base = 1.5, roof = 7, nose = 3.6, dark = light.on && !showNormals && light.night;
@@ -1211,7 +1245,7 @@ function render(now) {
   const sp = sim.sprites();
   for (let k = 0; k < sp.n; k++) {
     const o = k * 8, img = spriteImage(sp.w[o], sp.w[o + 1]);
-    if (upright && (sp.w[o] === 1 || sp.w[o] === SPRITE_SHIP)) continue; // in this view the railways have trains of their own, and ships are drawn standing
+    if (upright && (sp.w[o] === 1 || sp.w[o] === SPRITE_SHIP || sp.w[o] === SPRITE_TORNADO)) continue; // in this view the railways have trains of their own, and ships and tornadoes are drawn standing
     if (img) ctx.drawImage(img, sp.w[o + 2] + sp.w[o + 4], sp.w[o + 3] + sp.w[o + 5]);
   }
   // other players' hands, then mine
