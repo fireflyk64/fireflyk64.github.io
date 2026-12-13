@@ -173,6 +173,7 @@ export function heights(C, side, maxZ = MAX_Z, opt = {}) {
  * @param {{frame?: number, blink?: boolean, C?: Int32Array}} opt frame 0 to 7: where the shapes that move (bob: a height
  *   that shortens by up to that much; bobShift: frames out of step) are in their stroke, none: fully out. blink: whether
  *   the lights (blink) are on. C: the picture's colours, for the colour of pitched roofs. A shape's color paints all of it.
+ *   A shape's roofColor is the colour of its pitched roof alone (else the picture's colour there).
  *   roundWindows: this building's cylinders are towers people live or work in, with windows to light at night.
  */
 const STROKE = [1, 0.67, 0.33, 0, 0, 0.33, 0.67, 1]; // how far out a moving shape is, through the eight frames of its tile's animation
@@ -200,7 +201,8 @@ export function modelHeights(model, side, maxZ = 60, opt = {}) {
   const H = new Uint8Array(side * side), G = new Uint8Array(side * side), lift = new Int8Array(side * side), from = new Int32Array(side * side).fill(-1);
   const base = new Uint8Array(side * side), low = new Uint8Array(side * side);
   const shapes = (Array.isArray(model) ? model : model.shapes || []).slice(0, 64);
-  const colours = shapes.map((s) => s.color ? parseInt(String(s.color).replace("#", ""), 16) & 0xffffff : s.roof && s.roof !== "flat" && C ? roofColour(s, C, side) : -1);
+  const hex = (c) => parseInt(String(c).replace("#", ""), 16) & 0xffffff;
+  const colours = shapes.map((s) => s.color ? hex(s.color) : s.roof && s.roof !== "flat" ? (s.roofColor ? hex(s.roofColor) : C ? roofColour(s, C, side) : -1) : -1);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const u = x + 0.5, v = y + 0.5;
     let wall = 0, up = 0, start = 0, under = 0, won = -1;
@@ -232,7 +234,7 @@ export function modelHeights(model, side, maxZ = 60, opt = {}) {
     G[g] = wall; lift[g] = up; from[g] = py * side + px;
     const ws = shapes[won];
     if (ws.type === "cyl" && !opt.roundWindows) dark[g] = 1; // tanks, chimneys, cooling towers: nobody's windows
-    if (ws.color) { tint[g] = colours[won]; paintAll[g] = 1; } else if (ws.roof && ws.roof !== "flat" && C) tint[g] = colours[won];
+    if (ws.color) { tint[g] = colours[won]; paintAll[g] = 1; } else if (ws.roof && ws.roof !== "flat") tint[g] = colours[won];
     if (wall > H[from[g]]) H[from[g]] = wall;
   }
   H.G = G; H.lift = lift; H.from = from; H.base = base; H.low = low; H.tint = tint; H.paintAll = paintAll; H.dark = dark;

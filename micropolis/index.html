@@ -33,7 +33,7 @@
     <button data-speed="4" title="Very fast">⏩</button>
   </span>
   <span id="skyTop" hidden title="The sky of the angled view: this page's picture only (keys L and K)">
-    <select id="skyPick" aria-label="Light"><option value="cycle">☀☾ Day and night</option><option value="noon">☀ Noon</option><option value="evening">🌇 Evening</option><option value="night">☾ Night</option><option value="off">No lighting</option></select>
+    <select id="skyPick" aria-label="Light"><option value="cycle">☀☾ Day and night</option><option value="noon">☀ Noon</option><option value="evening">🌇 Evening</option><option value="night">☾ Night</option><option value="newmoon">🌑 New moon</option><option value="off">No lighting</option></select>
     <select id="weatherPick" aria-label="Weather"><option value="auto">⛅ As it comes</option><option value="clear">☀ Clear</option><option value="cloud">☁ Overcast</option><option value="rain">🌧 Rain</option><option value="snow">❄ Snow</option><option value="fog">🌫 Fog</option></select>
   </span>
   <button id="ticker" class="plain" title="Latest news; click to go there"></button>
@@ -89,10 +89,12 @@
       <canvas id="mini" width="240" height="200"></canvas>
     </section>
     <section class="row wrap">
+      <button id="saveMenuBtn">Save</button>
+      <button id="loadMenuBtn">Load</button>
+      <button id="cityBtn">New city</button>
       <button id="budgetBtn">Budget</button>
       <button id="evalBtn">Evaluation</button>
       <button id="graphBtn">Graphs</button>
-      <button id="cityBtn">City…</button>
       <button id="disasterBtn">Disasters</button>
       <button id="optionsBtn">Options</button>
     </section>
@@ -142,27 +144,42 @@
   <form method="dialog"><button class="primary" autofocus>Done</button></form>
 </dialog>
 
+<dialog id="saveDlg">
+  <h2>Save</h2>
+  <div class="stack">
+    <button id="saveBrowserBtn" class="primary">Save in this browser</button>
+    <button id="saveBtn">Save to a file</button>
+  </div>
+  <p class="hint" id="saveNote"></p>
+  <p class="hint">The city is also saved by itself every 3 minutes; Load has that copy too.</p>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+
+<dialog id="loadDlg">
+  <h2>Load</h2>
+  <p id="loadShared" class="warn" hidden>You are in a room: a loaded city replaces the city for everyone in it.</p>
+  <div class="stack">
+    <button id="loadSavedBtn">The city saved in this browser</button>
+    <button id="loadAutoBtn">The city as it saved itself</button>
+    <button id="loadBtn">A city file…</button>
+    <button id="restoreBtn" hidden>My city from before the room</button>
+  </div>
+  <input id="fileInput" type="file" accept=".cty,.mtw" hidden>
+  <label id="intoFileRow" class="check" hidden><input id="intoFile" type="checkbox" checked> <span id="intoFileText">Put a city file into this district only</span></label>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+
 <dialog id="cityDlg">
-  <h2>City</h2>
-  <p id="cityShared" class="warn" hidden>You are in a room: a new or loaded city replaces the city for everyone in it.</p>
-  <div class="row wrap">
-    <button id="saveBtn">Save city to a file</button>
-    <button id="loadBtn">Load a city file…</button>
-    <input id="fileInput" type="file" accept=".cty,.mtw" hidden>
-    <button id="restoreBtn" hidden>Bring back my city from before the room</button>
-  </div>
-  <label id="intoRow" class="check" hidden><input id="intoDistrict" type="checkbox" checked> <span id="intoText">Put a city file into this district only</span></label>
-  <h3>New city</h3>
-  <div class="row wrap">
+  <h2>New city</h2>
+  <p id="cityShared" class="warn" hidden>You are in a room: a new city replaces the city for everyone in it.</p>
+  <div class="pick"><span>New land</span>
     <select id="level"><option value="0">Easy: $20,000</option><option value="1">Medium: $10,000</option><option value="2">Hard: $5,000</option></select>
-    <select id="size" title="How much land"><option value="1">One city: 120 × 100</option><option value="8">A world: 8 × 8 cities, 960 × 800</option></select>
-    <button id="newBtn">Generate new land</button>
-  </div>
-  <h3>Cities</h3>
-  <div id="cityList" class="grid"></div>
-  <h3>Scenarios</h3>
-  <div id="scenarioList" class="grid wide"></div>
-  <form method="dialog"><button class="primary" autofocus>Close</button></form>
+    <select id="size" title="How much land"><option value="1">One city: 120 × 100</option><option value="8">A world: 8 × 8 cities</option></select>
+    <button id="newBtn">Generate</button></div>
+  <div class="pick"><span>Ready-made city</span><select id="cityPick" aria-label="Ready-made city"></select><button id="cityOpen">Open</button></div>
+  <label id="intoRow" class="check" hidden><input id="intoDistrict" type="checkbox" checked> <span id="intoText">Put the city into this district only</span></label>
+  <div class="pick"><span>Scenario</span><select id="scenarioPick" aria-label="Scenario"></select><button id="scenarioOpen">Play</button></div>
+  <form method="dialog"><button autofocus>Close</button></form>
 </dialog>
 
 <dialog id="disasterDlg">
@@ -183,7 +200,7 @@
   <label class="check"><input id="autoBulldoze" type="checkbox"> Auto bulldoze (clear trees and rubble when building) <small>shared</small></label>
   <label class="check"><input id="disasters" type="checkbox"> Random disasters <small>shared</small></label>
   <label class="check"><input id="sound" type="checkbox"> Sound <small>this page only</small></label>
-  <label>Light in the angled view <select id="sky"><option value="cycle">Day and night in turn</option><option value="noon">Noon</option><option value="evening">Evening</option><option value="night">Night</option><option value="off">No lighting</option></select> <small>this page only</small></label>
+  <label>Light in the angled view <select id="sky"><option value="cycle">Day and night in turn</option><option value="noon">Noon</option><option value="evening">Evening</option><option value="night">Night</option><option value="newmoon">New moon (a dark night)</option><option value="off">No lighting</option></select> <small>this page only</small></label>
   <label>Weather <select id="weather"><option value="auto">As it comes</option><option value="clear">Clear</option><option value="cloud">Overcast</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="fog">Fog</option></select> <small>this page only</small></label>
   <p class="hint touch">With the hand: drag the map, tap to see what is there. With a tool: put a finger down, slide to aim, lift to build;
   roads, rails and power lines run from where the finger came down. A second finger calls it off. Two fingers move and zoom.
@@ -191,7 +208,7 @@
   <p class="hint mouse">Mouse: left button uses the tool, right button or middle button drags the map, wheel zooms.
   No mouse: the arrows move a pointer over the map, Shift and the arrows scroll the map and the pointer with it, Space or Enter uses the tool there; hold it down and move to draw roads, rails and power lines.
   With the hand, Space or Enter goes to the tools: arrows to choose, Space or Enter to pick, Esc back to the map.
-  Keys: WASD scroll, + and − zoom, 0–4 set the speed (for everyone), V turns the view to the angled one and back, X the buildings' walls, L the light (day and night, noon, evening, night, none), K the weather, N the normal map.
+  Keys: WASD scroll, + and − zoom, 0–4 set the speed (for everyone), V turns the view to the angled one and back, X the buildings' walls, L the light (day and night, noon, evening, night, new moon, none), K the weather, N the normal map.
   Tools: B bulldozer (hold B while you click and the tool from before comes back when you let go), R road, T rail, E power line,
   H housing, C commercial, I industrial, F fire station then police, P park then stadium, Q query, Esc the hand.
   Touch: one finger uses the tool when it is lifted, two fingers move and zoom.</p>

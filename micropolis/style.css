@@ -83,6 +83,8 @@ footer { margin-top: auto; font-size: 11px; color: var(--dim); } footer p { marg
 
 dialog { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(460px, 94vw); max-height: 90vh; overflow-y: auto; }
 dialog::backdrop { background: #0008; }
+.pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; } .pick span { flex: 0 0 100%; color: var(--dim); font-size: 13px; } .pick select { flex: 1; } .pick button { flex: none; }
+.stack { display: grid; gap: 8px; margin: 10px 0; } .stack button { text-align: left; padding: 9px 12px; } .stack button:disabled { opacity: .5; }
 dialog form { margin-top: 14px; text-align: right; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 10px 0; }
 .slider input { grid-column: span 2; width: 100%; accent-color: var(--accent); }
@@ -154,6 +156,17 @@ body.phone #side button, body.phone #side select, body.phone #side input, body.p
 body.phone #side #players, body.phone #chatLog { -webkit-user-select: text; user-select: text; }
 body.phone dialog { --w: 100vw; --h: 100vh; --w: 100dvw; --h: 100dvh; position: fixed; inset: 50% auto auto 50%; margin: 0; width: min(560px, calc(var(--w) * .92)); max-width: none; max-height: calc(var(--h) * .94); transform: translate(-50%, -50%); overscroll-behavior: contain; padding: 12px 16px; }
 body.phone.turned dialog { --w: 100vh; --h: 100vw; --w: 100dvh; --h: 100dvw; transform: translate(-50%, -50%) rotate(90deg); }
+/* No menu is longer than the screen: the button that closes it is beside its title, and what it holds is side by side. */
+body.phone dialog h2 { padding-right: 96px; min-height: 30px; display: flex; align-items: center; flex-wrap: wrap; }
+body.phone dialog > form { position: absolute; top: 8px; right: 12px; margin: 0; }
+body.phone .stack { grid-template-columns: 1fr 1fr; margin: 6px 0; }
+body.phone .pick { flex-wrap: nowrap; margin: 8px 0; } body.phone .pick span { flex: 0 0 112px; }
+body.phone #budgetDlg[open], body.phone #optionsDlg[open] { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; align-items: center; }
+body.phone #budgetDlg h2, body.phone #optionsDlg h2, body.phone #optionsDlg .hint { grid-column: 1 / -1; }
+body.phone #optionsDlg .hint { margin: 6px 0 0; font-size: 12px; }
+body.phone #graph { display: block; width: auto; max-width: 100%; max-height: calc(var(--h) * .94 - 156px); margin: 0 auto; }
+body.phone #graphDlg .row { display: inline-flex; margin: 6px 14px 0 0; vertical-align: middle; }
+body.phone #evalBody .big { font-size: 20px; } body.phone #evalBody td { padding: 1px 0; }
 body.phone .check { align-items: center; min-height: 34px; margin: 2px 0; } body.phone .check input { width: 20px; height: 20px; }
 body.phone .slider { margin: 4px 0; } body.phone .slider input { height: 30px; }
 body.phone #optionsDlg label:not(.check) { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
