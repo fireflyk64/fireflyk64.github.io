@@ -241,7 +241,8 @@ function coverKind(t) {
 
 const pictures = new Map(); // district * 2 + small -> { canvas, ctx, drawn, used }
 let frameNo = 0;
-const MAX_FULL_PICTURES = 9;
+const MAX_FULL_PICTURES = 9, COVER_STRIP = 6; // columns of the districts' pictures given their new snow or puddles in one frame
+let sweepLeft = 0;
 
 function picture(d, small, blink) {
   const key = d * 2 + (small ? 1 : 0), px = small ? SMALL : TILE;
@@ -249,7 +250,7 @@ function picture(d, small, blink) {
   if (!p) {
     const canvas = document.createElement("canvas");
     canvas.width = WORLD_W * px; canvas.height = WORLD_H * px;
-    p = { canvas, ctx: canvas.getContext("2d"), drawn: new Uint16Array(WORLD_W * WORLD_H).fill(0xffff), used: 0, small, cover: 0 };
+    p = { canvas, ctx: canvas.getContext("2d"), drawn: new Uint16Array(WORLD_W * WORLD_H).fill(0xffff), used: 0, small, cover: coverKey, sweep: WORLD_W, sweepKey: coverKey };
     pictures.set(key, p);
   }
   // Seen from far off, many districts are on the screen at once and each is a few pixels a tile: they take turns to be
@@ -257,7 +258,16 @@ function picture(d, small, blink) {
   const turns = small ? Math.min(60, seen.length) : 0;
   if (turns > 1 && p.used && (frameNo + d) % turns) { p.used = frameNo; return p.canvas; }
   p.used = frameNo;
-  if (p.cover !== coverKey) { p.cover = coverKey; p.drawn.fill(0xffff); } // the snow or the puddles have changed: all of it again
+  // The snow or the puddles have changed: all of it again, a strip a frame (the whole of every district at once was a stop of
+  // several frames, every few seconds while it rained or snowed).
+  if (p.cover !== coverKey && (p.sweepKey !== coverKey || p.sweep >= WORLD_W)) { p.sweepKey = coverKey; p.sweep = 0; }
+  if (p.sweep < WORLD_W && sweepLeft > 0) {
+    const to = Math.min(WORLD_W, p.sweep + sweepLeft);
+    sweepLeft -= to - p.sweep;
+    p.drawn.fill(0xffff, p.sweep * WORLD_H, to * WORLD_H);
+    p.sweep = to;
+    if (to === WORLD_W) p.cover = p.sweepKey;
+  }
   const map = sim.maps[d], drawn = p.drawn, g = p.ctx, src = small ? smallTiles : softTiles, diag = small ? diagSmall : diagTiles;
   const cover = coverKey ? coverPicture(coverKey) : null, bx = (d % sim.gw) * WORLD_W, by = Math.floor(d / sim.gw) * WORLD_H;
   for (let x = 0, i = 0; x < WORLD_W; x++) {
@@ -558,9 +568,14 @@ function tone(hex) {
   }
   return c;
 }
+let relightUntil = 0; // this frame's time for relighting is up then
 /** A building's picture in the light of the moment (done again only when the light has changed). */
 function relight(sp) {
   if (sp.lit === light.key) return;
+  // The light moves a step every few seconds, and then every building on the screen is due: a few milliseconds' worth a frame,
+  // the rest keeping the light they had a moment longer, so the picture does not stop for it -- the user, 2026-12-13: "in
+  // isometric view it's really hitching a lot ... it slows down every 5-10 seconds for a few frames"
+  if (sp.lit !== null && performance.now() > relightUntil) return;
   sp.lit = light.key;
   const a = sp.albedo, n = sp.facing, gl = sp.glow, count = gl.length, img = sp.ctx.createImageData(sp.canvas.width, sp.canvas.height), out = img.data;
   if (light.key === "off") out.set(a);
@@ -581,6 +596,7 @@ function relight(sp) {
       if (!a[o + 3]) continue;
       const f = n[i] * 3;
       if (lamps && gl[i] && gl[i] < 110) { out[o] = 255; out[o + 1] = 214; out[o + 2] = 130; } // somebody is at home
+      else if (lamps && gl[i] === 255) { out[o] = 214; out[o + 1] = 160; out[o + 2] = 92; } // a low lamp by a door
       else if (snow && faceOf[f + 2] > 70) { // snow lies on what faces up: roofs, and the ground of the lot
         const d = roofNoise[((((i / W) | 0) >> 1) & (ROOF - 1)) * ROOF + (((i % W) >> 1) & (ROOF - 1))];
         const k = d < snow ? (d > snow - 0.07 ? 0.5 : 0.92) : 0;
@@ -718,6 +734,7 @@ function drawWeather(now) {
 // for every building made of the same tiles (and every frame).
 const SPRITE_SCALE = 2, MAX_BOX_SPRITES = 320; // each keeps its colours, the way its pixels face and its windows, for the light
 const DIRT = [0xcc, 0x7f, 0x66], SOFT_DIRT = [0xb9, 0x97, 0x72]; // bare ground: the sheet's salmon, and the quieter tan it is drawn in
+const CHURCH = 418, DIM_LIGHT = 255; // a window numbered DIM_LIGHT is a low lamp, lit every night
 const boxSprites = new Map(); // the tiles of the footprint, as drawn -> { canvas, top } or null (nothing stands there)
 
 function boxSprite(p, t, cx, cy, n) {
@@ -726,8 +743,11 @@ function boxSprite(p, t, cx, cy, n) {
   let key = (exactArt ? "x" : "") + (blink ? "b" : "");
   for (let x = cx; x < cx + n; x++) for (let y = cy; y < cy + n; y++) key += p.drawn[x * WORLD_H + y] + ",";
   let sp = boxSprites.get(key);
-  if (sp !== undefined) return sp;
-  if (boxSprites.size >= MAX_BOX_SPRITES) { for (const c of boxSprites.values()) if (c) c.canvas.width = c.canvas.height = 0; boxSprites.clear(); }
+  if (sp !== undefined) { if (sp) sp.used = frameNo; return sp; }
+  if (boxSprites.size >= MAX_BOX_SPRITES) { // room for more: the ones not drawn lately go, not the ones on the screen (making those again is a stop)
+    for (const [k, c] of boxSprites) if (!c || c.used < frameNo - 30) { if (c) c.canvas.width = c.canvas.height = 0; boxSprites.delete(k); }
+    if (boxSprites.size >= MAX_BOX_SPRITES) { for (const c of boxSprites.values()) if (c) c.canvas.width = c.canvas.height = 0; boxSprites.clear(); }
+  }
   const side = n * TILE, H = shapeOf(t, n, frame, blink);
   sp = null;
   if (H.some((z) => z > 0)) {
@@ -747,10 +767,20 @@ function boxSprite(p, t, cx, cy, n) {
       if (a[o] === DIRT[0] && a[o + 1] === DIRT[1] && a[o + 2] === DIRT[2]) { a[o] = SOFT_DIRT[0]; a[o + 1] = SOFT_DIRT[1]; a[o + 2] = SOFT_DIRT[2]; }
       facingOf[i] = facingIndex(made.normal[i * 3], made.normal[i * 3 + 1], made.normal[i * 3 + 2]);
     }
+    const gl = made.glow, W = made.width;
+    if (t === CHURCH) { // not an office: dark at night but for a few low lights by the door, in the middle of its front, the wall that faces south
+      // -- the user, 2026-12-13: "the churches have a huge number of ligths--look more like offices ... probably somewhat dark at
+      // night with some subtle front lights maybe around the columnwork or door"
+      const front = (i) => made.normal[i * 3 + 1] > 200; // the way a pixel faces is kept as 128 + 127 times its direction
+      const low = new Int32Array(W).fill(-1); let x0 = W, x1 = 0;
+      for (let i = 0; i < px; i++) if (gl[i] && front(i)) { const x = i % W; low[x] = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+      const mid = (x0 + x1) / 2, half = (x1 - x0) * 0.34;
+      for (let i = 0; i < px; i++) if (gl[i]) { const x = i % W, y = (i / W) | 0; gl[i] = front(i) && Math.abs(x - mid) <= half && low[x] - y < 5 * SPRITE_SCALE ? DIM_LIGHT : 0; }
+    } else for (let i = 0; i < px; i++) if (gl[i] === DIM_LIGHT) gl[i] = DIM_LIGHT - 1;
     // where it stands and how tall, for its shadow
     let gx0 = side, gx1 = 0, gy0 = side, gy1 = 0, zmax = 0;
     if (H.G) { for (let i = 0; i < side * side; i++) if (H.G[i] > 1) { const x = i % side, y = (i / side) | 0; if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y; if (H.G[i] > zmax) zmax = H.G[i]; } }
-    sp = { canvas, ctx: canvas.getContext("2d"), top: made.top / SPRITE_SCALE, albedo: a, facing: facingOf, glow: made.glow, lit: null, box: zmax ? [gx0, gy0, gx1 + 1, gy1 + 1, zmax] : null };
+    sp = { canvas, ctx: canvas.getContext("2d"), top: made.top / SPRITE_SCALE, albedo: a, facing: facingOf, glow: made.glow, lit: null, used: frameNo, box: zmax ? [gx0, gy0, gx1 + 1, gy1 + 1, zmax] : null };
   }
   boxSprites.set(key, sp);
   return sp;
@@ -922,6 +952,7 @@ const LEAVES = new Set([828, 830, 948, 950]), OPEN_BRIDGE = new Set([79, 95, 828
 
 function drawBuildings(districts, s, ox, oy, now) {
   standingCount = 0;
+  relightUntil = performance.now() + 3;
   const onScreen = (mx, my, reach) => {
     const [sx, sy] = toScreen(mx, my);
     return sx >= -reach && sx <= vw + reach && sy >= -reach && sy <= vh + reach + 100 * cam.zoom;
@@ -1165,7 +1196,7 @@ function render(now) {
   sim.refresh(); sizeWorld(); clampCam();
   sim.focus = focusDistrict();
   sim.refresh();
-  frameNo++;
+  frameNo++; sweepLeft = COVER_STRIP;
   const live = session.had && !session.bad;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0b0e10";
