@@ -225,6 +225,11 @@ function coverPicture(key) {
   return pics;
 }
 /** Which of the cover's pictures goes over a tile: 0 open ground, 1 roads, rails and wires, 2 trees and buildings; -1 none (water, fire, floods). */
+// The game has eight kinds of church, and the sheet of tiles has the picture of one: tiles 956 to 1018 (churches 1 to 7, nine
+// tiles each) are past its end. They were drawn as bare ground -- the user, 2026-12-13: "sometimes residential zones do not
+// render on any player.... they are there cus you can't build there. but they just do not appear--maybe a sprite is missing".
+// Every church is drawn as the first (tiles 414 to 422).
+const pictured = (t) => (t >= 956 ? (t <= 1018 ? 414 + (t - 956) % 9 : 0) : t);
 function coverKind(t) {
   if (t >= DIAG) return 1;
   if (t < 2 || (t >= 44 && t <= 47) || (t >= 840 && t <= 843)) return 0;
@@ -260,7 +265,7 @@ function picture(d, small, blink) {
       const v = map[i];
       let t = v & LOMASK;
       if (blink && (v & ZONEBIT) && !(v & PWRBIT)) t = LIGHTNING;
-      if (t >= 960) t = 0;
+      t = pictured(t);
       if (t >= CURVE_FIRST && t <= CURVE_LAST) t = railPiece(t, bx + x, by + y, worldTile); // a corner of rail beside another corner: a piece of a diagonal
       if (drawn[i] !== t) {
         drawn[i] = t;
@@ -926,7 +931,7 @@ function drawBuildings(districts, s, ox, oy, now) {
     if (!p) continue;
     const map = sim.maps[d], bx = (d % sim.gw) * WORLD_W, by = Math.floor(d / sim.gw) * WORLD_H;
     for (let x = 0, i = 0; x < WORLD_W; x++) for (let y = 0; y < WORLD_H; y++, i++) {
-      const v = map[i], t = v & LOMASK;
+      const v = map[i], t = pictured(v & LOMASK);
       if (standingCount >= MAX_STANDING) break;
       if (isBridge(t) || OPEN_BRIDGE.has(t)) { // a road bridge: its deck is raised over the water; a drawbridge's leaves stand open
         const mx = (bx + x) * TILE, my = (by + y) * TILE;
@@ -1332,7 +1337,7 @@ function drawMini() {
         const w = map[(lx + a) * WORLD_H + ly + b];
         if ((w & LOMASK) > (v & LOMASK) && (w & LOMASK) < 960) { v = w; x = lx + a; y = ly + b; }
       }
-      const c = tileColor[v & LOMASK], o = (py * W + pxl) * 4;
+      const c = tileColor[pictured(v & LOMASK)], o = (py * W + pxl) * 4;
       let r = c & 255, g = (c >> 8) & 255, bl = (c >> 16) & 255;
       if (mode !== "none") {
         const grey = (r * 3 + g * 5 + bl * 2) / 20 + 20; // dim the city under an overlay
