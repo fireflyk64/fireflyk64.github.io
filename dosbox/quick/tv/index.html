@@ -318,7 +318,7 @@
   #qCallsign { width: 12em; font: inherit; font-size: 16px; padding: 8px 10px; }
   #qPlay { font-size: 20px; font-weight: 800; letter-spacing: .2em; padding: 10px 34px; text-transform: uppercase; }
   #qNow, #qFull { font-size: 13px; padding: 8px 14px; }
-  #qPlayRow #qLowLabel { flex: 0 0 auto; cursor: pointer; color: var(--green); }
+  #qPlayRow #qLowLabel, #qPlayRow #qHardLabel { flex: 0 0 auto; cursor: pointer; color: var(--green); }
   #qSplit { font-weight: 700; letter-spacing: .08em; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   #qSplitGroup { position: relative; display: inline-flex; }
   #qSplitMore { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; padding-left: 8px; padding-right: 8px; }
@@ -346,7 +346,7 @@
   #splitCursor svg { display: block; filter: drop-shadow(0 0 2px #000); }
   #splitCentre { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(125, 255, 160, .6); }
   body.splitpilot #canvas { cursor: none; }
-  #qLow { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: pointer; }
+  #qLow, #qHard { width: 16px; height: 16px; margin: 0; accent-color: var(--green); cursor: pointer; }
   #qState { min-height: 1.5em; color: var(--green); font-size: 14px; }
   #qState[data-state="error"] { color: var(--red); }
   #qPilots { color: var(--text); font-size: 13px; }
@@ -385,7 +385,8 @@
       <label id="qSpaceLabel" title="Which pilot Space fires for (the left pilot also fires with Enter, keypad 0 or right Ctrl; the right pilot with left Ctrl)">Space fires: <select id="qSpace"><option value="left">left pilot</option><option value="right">right pilot</option></select></label>
       <button type="button" class="secondary" id="qNow" hidden title="Start the game now; whoever comes joins you">Start now</button>
       <button type="button" class="secondary" id="qFull" hidden>Full screen</button>
-      <label id="qLowLabel" title="Shadows 486 and no debris, for a slower computer: a crowded fight stays smooth (the picture keeps its size). It can be switched in flight; a host on it also brings fewer extra enemies for the group"><input type="checkbox" id="qLow"> Low detail</label>
+      <label id="qLowLabel" title="Shadows 486 and no debris, for a slower computer: a crowded fight stays smooth (the picture keeps its size). It can be switched in flight; a host on it also brings fewer of Hard's extra enemies"><input type="checkbox" id="qLow"> Low detail</label>
+      <label id="qHardLabel" title="More enemies for more pilots: the level's reinforcements as many times as often, and as many at once, as there are pilots flying together (a slower game on a slower computer). Unticked: the game's own number, as for one pilot. Picked before the launch; the word of the room's lowest seat counts"><input type="checkbox" id="qHard"> Hard</label>
     </div>
     <div id="qState" role="status">Loading&hellip;</div>
     <div id="qPilots"></div>
@@ -592,6 +593,7 @@
             <select id="tvCraftHost"><option value="ship.bin">TV-202</option><option value="icebrd.bin">Ymir IceRider</option><option value="snowftr.bin">Ymir SnowScout</option><option value="hawk.bin">Hawk</option><option value="gull1.bin">Gull</option><option value="planet">the level's own craft</option></select></label>
           <label id="tvCraftGuestLabel" hidden title="The craft every other pilot flies as, in the others' games (the host's choice, before a launch)">Wingmen's craft
             <select id="tvCraftGuest"><option value="ship.bin">TV-202</option><option value="icebrd.bin">Ymir IceRider</option><option value="snowftr.bin">Ymir SnowScout</option><option value="hawk.bin">Hawk</option><option value="gull1.bin">Gull</option><option value="planet">the level's own craft</option></select></label>
+          <label class="check" id="tvHardLabel" hidden title="Terminal Velocity: more enemies for more pilots -- the level's reinforcements come as many times as often, and as many times as many at once, as there are pilots flying together (a slower game on a slower computer). Unticked: the game's own number, as for one pilot. The word of the room's lowest seat counts; picked before the launch. Remembered in this browser"><input type="checkbox" id="tvHard"> Hard: more enemies</label>
           <label id="rapOutLabel" hidden title="Raptor: a pilot shot down is out alone (the others fly on, and the pilot joins them again at the next launch, caught up), or the wave ends for everybody flying it. The word of the room's lowest seat counts. Remembered in this browser">Shot down
             <select id="rapOut"><option value="one">only that pilot is out</option><option value="all">the wave ends for everybody</option></select></label>
           <label class="check" id="capHullLabel" hidden title="Capital ships (carriers, destroyers, cruisers, transports, friend and foe) take three times the damage before they are destroyed. The host picks it before the launch"><input type="checkbox" id="capHull"> Capship hull</label>
