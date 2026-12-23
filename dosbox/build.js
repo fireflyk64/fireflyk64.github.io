@@ -4,7 +4,7 @@
 // logic step in lockstep on every machine, and a page left open across a deploy keeps its old ones until it is
 // reloaded.  scripts/build-web.sh writes the line below into the copy it deploys: the commit ("+" for a tree with
 // changes) and the moment of the build, in seconds.  A page served from the tree says "dev" and is never compared.
-export const PAGE_BUILD = { id: "cd45c9be-1798053357", at: 1798053357 };
+export const PAGE_BUILD = { id: "49a6b432-1798059296", at: 1798059296 };
 
 // The site within the origin this page is (/dosbox/, /terrain/: the terrain branch's playtest copy is another game
 // for now, on the same lobby): its base's folder, the one-game pages' (/raptor/ and the like, whose <base> is
