@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.</title>
+<title>NES Mario: How I met your brother [Coop play on the Famicom Disk System]</title>
 <meta name="description" content="How 987 bytes of 6502 assembly, entered through the controller ports, let Mario and Luigi play Super Mario Bros. on the Famicom Disk System at the same time.">
 <link rel="canonical" href="https://fireflyk64.github.io/makingmario2p/">
 <meta name="author" content="danielrh">
 <meta name="robots" content="noindex">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://fireflyk64.github.io/makingmario2p/">
-<meta property="og:title" content="Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.">
+<meta property="og:title" content="NES Mario: How I met your brother [Coop play on the Famicom Disk System]">
 <meta property="og:description" content="How 987 bytes of 6502 assembly, entered through the controller ports, let Mario and Luigi play Super Mario Bros. on the Famicom Disk System at the same time.">
 <style>
   /* layout idea: one 680px reading column on paper, figures break out to 760px; review controls hang under each paragraph */
@@ -129,6 +129,10 @@
   .sites .tw { overflow-x: auto; max-height: 300px; overflow-y: auto; }
   .sites .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
   .refs { font-size: 15px; margin-top: 40px; color: var(--muted); } .refs ul { margin-top: 6px; }
+  h1 .sub { display: block; font-size: .55em; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-top: 8px; }
+  p.tryit { margin: 14px 0 0; font-weight: 600; } p.tryit a { text-decoration: none; }
+  ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; }
+  figure.shot { margin: 10px 0 4px; } figure.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
   main p { margin: 0 0 1em; } header.post p.dek, header.post > p:not(.kicker):not(.byline):not(.links) { font-size: 20px; line-height: 1.5; }
   @media (prefers-reduced-motion: reduce) { .oam div { transition: none; } }
 </style>
@@ -138,10 +142,10 @@
 <main>
 <header class="post">
   <p class="kicker">Famicom Disk System · 6502 assembly · arbitrary code execution</p>
-  <h1>Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.</h1>
+  <h1>NES Mario: How I met your brother <span class="sub">[Coop play on the Famicom Disk System]</span></h1>
 <p>In the original Super Mario Bros., two players have to take turns. That can be educational for kids, teaching them how to share, but the console came with two controllers. This article shows how the Mario ACE productionized by threecreepio can be used to insert 987 bytes of 6502 assembly so that both players can play Mario at the same time. The effect is that an unmodified game for the original Famicom Disk System, run here in an emulator, can be upgraded to two-player Mario through inputs from the controller ports.</p>
   <p class="byline">By <a class="author" rel="author" href="https://graphics.stanford.edu/~danielh">danielrh</a> · <time datetime="2026-12-23">December 2026</time></p>
-  <p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
+  <p class="tryit"><a href="#try">&#9654;&#xFE0E; Try it yourself: play it in an emulator in seven steps</a></p><p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
 </header>
 <figure class="splash">
   <video src="coop.mp4" poster="coop-poster.jpg" width="640" height="480" autoplay muted loop playsinline aria-label="World 1-1 with Mario and Luigi both on screen, running and jumping at the same time"></video>
@@ -150,7 +154,7 @@
 <nav class="toc" aria-label="Contents">
   <details open>
     <summary>Contents</summary>
-    <ol><li><a href="#wish">Player state in the original game</a></li><li><a href="#ram">A game that runs from writable RAM</a></li><li><a href="#twopass">Two player updates per frame</a></li><li><a href="#exchange">Exchanging 40 bytes of player state</a></li><li><a href="#together">Scripted movement and power-up transitions</a></li><li><a href="#parity">Frame parity in collision detection</a></li><li><a href="#buttons">Button history and jump timing</a></li><li><a href="#scroll">Scroll limits for a shared screen</a></li><li><a href="#lifts">Collision detection on moving platforms</a></li><li><a href="#sprites">Drawing both Mario and Luigi</a></li><li><a href="#space">Finding 987 free bytes in a full game</a></li><li><a href="#speed">Reducing CPU time per frame</a></li><li><a href="#corners">Maze resets, victory sequences and the title screen</a></li><li><a href="#ace">Executing 6502 instructions with a controller</a></li><li><a href="#loader">The second stage</a></li><li><a href="#source">The whole source</a></li></ol>
+    <ol><li><a href="#wish">Player state in the original game</a></li><li><a href="#ram">A game that runs from writable RAM</a></li><li><a href="#twopass">Two player updates per frame</a></li><li><a href="#exchange">Exchanging 40 bytes of player state</a></li><li><a href="#together">Scripted movement and power-up transitions</a></li><li><a href="#parity">Frame parity in collision detection</a></li><li><a href="#buttons">Button history and jump timing</a></li><li><a href="#scroll">Scroll limits for a shared screen</a></li><li><a href="#lifts">Collision detection on moving platforms</a></li><li><a href="#sprites">Drawing both Mario and Luigi</a></li><li><a href="#space">Finding 987 free bytes in a full game</a></li><li><a href="#speed">Reducing CPU time per frame</a></li><li><a href="#corners">Maze resets, victory sequences and the title screen</a></li><li><a href="#ace">Executing 6502 instructions with a controller</a></li><li><a href="#loader">The second stage</a></li><li><a href="#source">The whole source</a></li><li><a href="#try">Try it yourself</a></li></ol>
   </details>
 </nav>
 
@@ -1262,6 +1266,23 @@ loop: jsr FDSBIOS_VINTWAIT   <span class="c">; BIOS: wait for the next frame</sp
 <p>I based the patch on doppelganger’s disassembly of Super Mario Bros. The trigger, trampoline and tools I used to load the patch through the controller ports are threecreepio’s work.</p>
 </section>
 
+<section id="try">
+<h2>Try it yourself</h2>
+<p>You can play the two-player game in an emulator in a few minutes. This route skips the controller-port installation described above: a short script writes the same 987 bytes while the title screen is showing. I tested these steps with Mesen 2.1.1.</p>
+<ol class="steps">
+<li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
+<li><b>Image your original disk.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk. Neither file is part of this project.</li>
+<li><b>Download the Lua script.</b> Save <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-dual.lua">coop-install-dual.lua</a> from the repository.</li>
+<li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
+<figure class="shot"><a href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></figure></li>
+<li><b>Open the Debug menu.</b> Load the disk, then choose Debug, then Script Window.
+<figure class="shot"><a href="try-debug-menu.png"><img src="try-debug-menu.png" width="512" height="410" alt="Mesen's Debug menu with Script Window highlighted" loading="lazy"></a></figure></li>
+<li><b>Load the script.</b> In the script window, click the open-folder button and pick <code>coop-install-dual.lua</code>. The log at the bottom should say "co-op patch installed (29 sites)". If it doesn't, press the run button (the triangle).
+<figure class="shot"><a href="try-script-window.png"><img src="try-script-window.png" width="600" height="500" alt="Mesen's script window with the co-op script loaded; the open and run buttons are highlighted and the log reads: co-op patch installed (29 sites)" loading="lazy"></a></figure></li>
+<li><b>Hit play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
+</ol>
+<p>The patch lives in RAM. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. The <a href="https://github.com/wolf3d59/mario2p/blob/main/docs/mesen.md">repository's Mesen notes</a> have more detail, including a way to watch the controller-port installation itself.</p>
+</section>
 <div class="refs"><b>Technical references</b><ul><li>mario2p source · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/coop.s">coop.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/loader.s">loader.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/docs/testing.md">Mesen test notes</a></li><li>doppelganger’s <a href="https://gist.github.com/1wErt3r/4048722">Super Mario Bros. disassembly</a> · PlayerEnemyCollision, PlayerHammerCollision and ProcFireball_Bubble</li><li>NESdev · <a href="https://www.nesdev.org/wiki/FDS_BIOS">FDS BIOS</a> and <a href="https://www.nesdev.org/wiki/Programming_the_FDS">Programming the FDS</a></li></ul></div></main>
 <script>
 
