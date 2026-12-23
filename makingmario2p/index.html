@@ -1,0 +1,1594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.</title>
+<meta name="description" content="How 987 bytes of 6502 assembly, entered through the controller ports, let Mario and Luigi play Super Mario Bros. on the Famicom Disk System at the same time.">
+<link rel="canonical" href="https://fireflyk64.github.io/makingmario2p/">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://fireflyk64.github.io/makingmario2p/">
+<meta property="og:title" content="Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.">
+<meta property="og:description" content="How 987 bytes of 6502 assembly, entered through the controller ports, let Mario and Luigi play Super Mario Bros. on the Famicom Disk System at the same time.">
+<style>
+  /* layout idea: one 680px reading column on paper, figures break out to 760px; review controls hang under each paragraph */
+  :root {
+    color-scheme: light;
+    --bg: #fbfaf7;
+    --text: #1d1f22;
+    --muted: #5b6370;
+    --rule: #e4e1da;
+    --card: #f2f0ea;
+    --link: #2e6b1f;
+    --mario: #c8372d;
+    --luigi: #2e8b3a;
+    --enemy: #2f6fd6;
+    --ok-bg: #eef4e6;
+    --warn-bg: #fbf1d9;
+    --warn: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23;
+      --link: #9fd66e; --mario: #ff6b5e; --luigi: #6fd27c; --enemy: #5b9cff;
+      --ok-bg: #1c2418; --warn-bg: #2a2413; --warn: #e2b866;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23;
+    --link: #9fd66e; --mario: #ff6b5e; --luigi: #6fd27c; --enemy: #5b9cff;
+    --ok-bg: #1c2418; --warn-bg: #2a2413; --warn: #e2b866;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 0 16px 96px; }
+  a { color: var(--link); text-underline-offset: 2px; }
+  header.post { padding: 40px 0 8px; }
+  .kicker { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -.01em; text-wrap: balance; }
+  h2 { font-size: 26px; line-height: 1.25; margin: 56px 0 16px; letter-spacing: -.005em; scroll-margin-top: 64px; text-wrap: balance; }
+  .byline { color: var(--muted); font-size: 15px; margin: 0; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; font-size: 15px; }
+  ul, ol { padding-left: 1.25em; margin: 0; }
+  li { margin: .45em 0; }
+  code { font: .88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--card); padding: .1em .3em; border-radius: 4px; }
+  pre.asm { background: var(--card); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 11.5px; line-height: 1.5; margin: 20px 0;
+    width: min(760px, calc(100vw - 32px)); margin-left: 50%; transform: translateX(-50%); }
+  pre.asm code { background: none; padding: 0; font-size: inherit; }
+  pre.asm .c { color: var(--luigi); }
+  pre.asm .n { color: var(--muted); user-select: none; display: inline-block; width: 3.2em; }
+  pre.asm .f { color: var(--muted); display: block; margin-bottom: 6px; font-family: inherit; }
+  figure { margin: 28px 0; }
+  figure video { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+  figure.diagram { width: min(760px, calc(100vw - 32px)); margin-left: 50%; transform: translateX(-50%);
+    background: var(--card); border-radius: 10px; padding: 10px 8px; }
+  figure.diagram svg, figure.diagram canvas { display: block; width: 100%; height: auto; }
+  figcaption { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 8px 2px 0; text-align: center; }
+  nav.toc { margin: 24px 0; font-size: 15px; }
+  nav.toc summary { cursor: pointer; font-weight: 600; }
+  nav.toc ol { columns: 2; column-gap: 28px; margin-top: 8px; }
+  @media (max-width: 520px) { nav.toc ol { columns: 1; } }
+  /* diagram classes (SVG) */
+  svg text { fill: var(--text); font-size: 13px; }
+  svg .tiny text, svg text.tiny { font-size: 12px; }
+  svg .mono text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  svg text.inv { fill: #fff; }
+  .box { fill: var(--rule); } .box2 { fill: none; stroke: var(--muted); stroke-width: 1; }
+  .hot { fill: #e0b94a; } .acc { fill: var(--luigi); } .redf { fill: var(--mario); }
+  .lnd { stroke: var(--muted); stroke-dasharray: 4 3; fill: none; }
+  .mut { color: var(--muted); font-size: 14px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; margin: 8px 4px 0; font-size: 14px; }
+  .ctl label { display: inline-flex; gap: 6px; align-items: center; }
+  button { font: inherit; font-size: 14px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--muted); background: var(--bg); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--link); }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  select, input[type="text"] { font: inherit; font-size: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--muted); border-radius: 6px; padding: 3px 6px; }
+  /* frame strips */
+  .strip { display: grid; grid-template-columns: 110px repeat(8, 1fr); gap: 4px; font-size: 13px; padding: 6px; overflow-x: auto; }
+  .strip > div { padding: 5px 4px; text-align: center; border-radius: 4px; background: var(--bg); min-width: 44px; }
+  .strip .h { text-align: left; background: none; color: var(--muted); }
+  .strip .m { background: var(--mario); color: #fff; } .strip .l { background: var(--luigi); color: #fff; }
+  .strip .on { background: var(--text); color: var(--bg); } .strip .bad { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+  .strip .off { color: var(--muted); }
+  /* sprite slots */
+  .oam { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; padding: 6px; }
+  .oam div { aspect-ratio: 1; border-radius: 3px; background: var(--bg); font: 10px/1 ui-monospace, monospace; display: flex; align-items: center; justify-content: center; color: var(--muted); transition: background .25s; }
+  .oam .p1 { background: var(--mario); color: #fff; } .oam .p2 { background: var(--luigi); color: #fff; }
+  .oam .e0, .oam .e1, .oam .e2, .oam .e3, .oam .e4 { background: var(--enemy); color: #fff; }
+  .oam .e1, .oam .e3 { filter: brightness(1.25); }
+  .oam .s0 { background: #e0b94a; color: #1d1f22; }
+  /* controllers */
+  .pads { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 8px; }
+  .pad { border: 1px solid var(--muted); border-radius: 10px; padding: 8px 10px; background: var(--bg); min-width: 250px; }
+  .pad .t { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .pad .bits { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .pad .bits span { font: 12px/1 ui-monospace, monospace; text-align: center; padding: 7px 0; border-radius: 5px; border: 1px solid var(--rule); color: var(--muted); }
+  .pad .bits span.on { background: var(--mario); border-color: var(--mario); color: #fff; }
+  .pad.p2 .bits span.on { background: var(--luigi); border-color: var(--luigi); }
+  #bit-demo { padding: 6px; font: 13px/1.5 ui-monospace, monospace; overflow-x: auto; }
+  #bit-demo table { border-collapse: collapse; margin: 0 auto; }
+  #bit-demo td { padding: 2px 8px; white-space: nowrap; }
+  #bit-demo tr.cur td { background: var(--ok-bg); }
+  #bit-demo tr.fut td { opacity: .3; }
+  #bit-demo .b1 { color: var(--mario); font-weight: 700; }
+  .timeline { padding: 6px; }
+  .timeline .bar { display: flex; height: 30px; border-radius: 5px; overflow: hidden; }
+  .timeline .bar button { border: 0; border-right: 1px solid var(--bg); border-radius: 0; padding: 0; min-width: 14px; color: #fff; font-size: 11px; overflow: hidden; }
+  .timeline .bar button.sel { outline: 3px solid var(--text); outline-offset: -3px; }
+  .timeline .info { margin: 10px 4px 2px; font-size: 14px; min-height: 4.5em; }
+  .timeline .info b { font-family: ui-monospace, monospace; }
+  .sites table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  .sites td, .sites th { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .sites td:nth-child(1), .sites td:nth-child(2) { font-family: ui-monospace, monospace; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sites .tw { overflow-x: auto; max-height: 300px; overflow-y: auto; }
+  .sites .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+  .refs { font-size: 15px; margin-top: 40px; color: var(--muted); } .refs ul { margin-top: 6px; }
+  main p { margin: 0 0 1em; } header.post p.dek, header.post > p:not(.kicker):not(.byline):not(.links) { font-size: 20px; line-height: 1.5; }
+  @media (prefers-reduced-motion: reduce) { .oam div { transition: none; } }
+</style>
+<script data-goatcounter="https://hellcatv.goatcounter.com/count" async src="/count.js"></script>
+</head>
+<body>
+<main>
+<header class="post">
+  <p class="kicker">Famicom Disk System · 6502 assembly · arbitrary code execution</p>
+  <h1>Making luigi2p: Mario and Luigi on screen together in Super Mario Bros.</h1>
+<p>In the original Super Mario Bros., two players have to take turns. That can be educational for kids, teaching them how to share, but the console came with two controllers. This article shows how the Mario ACE productionized by threecreepio can be used to insert 987 bytes of 6502 assembly so that both players can play Mario at the same time. The effect is that an unmodified game for the original Famicom Disk System, run here in an emulator, can be upgraded to two-player Mario through inputs from the controller ports.</p>
+  <p class="byline">December 2026</p>
+  <p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
+</header>
+<figure class="splash">
+  <video src="coop.mp4" poster="coop-poster.jpg" width="640" height="480" autoplay muted loop playsinline aria-label="World 1-1 with Mario and Luigi both on screen, running and jumping at the same time"></video>
+<figcaption>World 1-1, both brothers playing together. Mario is moved using controller 1 and Luigi is moved using controller 2.</figcaption>
+</figure>
+<nav class="toc" aria-label="Contents">
+  <details open>
+    <summary>Contents</summary>
+    <ol><li><a href="#wish">Player state in the original game</a></li><li><a href="#ram">A game that runs from writable RAM</a></li><li><a href="#twopass">Two player updates per frame</a></li><li><a href="#exchange">Exchanging 40 bytes of player state</a></li><li><a href="#together">Scripted movement and power-up transitions</a></li><li><a href="#parity">Frame parity in collision detection</a></li><li><a href="#buttons">Button history and jump timing</a></li><li><a href="#scroll">Scroll limits for a shared screen</a></li><li><a href="#lifts">Collision detection on moving platforms</a></li><li><a href="#sprites">Drawing both Mario and Luigi</a></li><li><a href="#space">Finding 987 free bytes in a full game</a></li><li><a href="#speed">Reducing CPU time per frame</a></li><li><a href="#corners">Maze resets, victory sequences and the title screen</a></li><li><a href="#ace">Executing 6502 instructions with a controller</a></li><li><a href="#loader">The second stage</a></li><li><a href="#source">The whole source</a></li></ol>
+  </details>
+</nav>
+
+<section id="wish">
+<h2>Player state in the original game</h2>
+<p>I have always wanted to play the Famicom Disk System release of Super Mario Bros. with my brother. I would be Mario, and since he is the taller brother, he would be Luigi. While the original game appeared to have a 2 player mode, it required players to take turns, alternating between two single player games every time a player lost a life. Since I was so much worse at the game, the original design also meant I got to play less.</p>
+<p>The original Mario has exactly one active player object, with the position, speed, size, power-up, collision bits and timers for Mario scattered over pages 0, 4 and 7. Moreover, every routine that touches the player reads Mario's properties from fixed addresses, so there is no location in memory where a second player can fit.</p>
+<p>I wanted both Mario and Luigi to move each frame using inputs from both controllers. The scroll would have to be locked so both players are forced to make forward progress together, and of course if one of the characters loses a life, both lose a life, to invite those memorable couch-side arguments. However, I wanted each mushroom to affect just the player who picked up the power-up. This could provide a unique challenge, since the power-ups would effectively be more scarce. But most important of all, I needed this to work directly on the console without modifying the source disk or material. A sequence of inputs needed to make Mario multiplayer.</p>
+</section>
+
+<section id="ram">
+<h2>A game that runs from writable RAM</h2>
+<p>The classic Nintendo cartridge games have their code stored in read-only memory (ROM), so it cannot be changed while it runs. I picked the Famicom Disk System version because I could change a single instruction in the running game just by writing to memory. On the cartridge that instruction would be in ROM. On the Disk System the BIOS loads the program into 32 KB of RAM at <code>$6000–$DFFF</code> and starts the game through the reset vector at <code>$DFFC</code>. That leaves me able to modify the copy of the instructions in RAM without writing anything to the disk.</p>
+<figure class="diagram" id="fig-map">
+  <svg viewBox="0 0 760 150" role="img" aria-label="The 6502 address space of the Disk System: 2 KB of console RAM at 0000, registers, 32 KB of program RAM from 6000 to DFFF holding the game, and the BIOS ROM from E000">
+    <rect x="20" y="40" width="720" height="34" class="box2"/>
+    <rect x="20" y="40" width="22" height="34" class="hot"/>
+    <rect x="290" y="40" width="360" height="34" class="acc"/>
+    <rect x="650" y="40" width="90" height="34" class="box"/>
+    <g class="mono tiny">
+      <text x="20" y="32">$0000</text><text x="20" y="92">2 KB RAM</text><text x="20" y="106">zero page, stack,</text><text x="20" y="120">game variables</text>
+      <text x="150" y="62" text-anchor="middle">PPU, sound, disk registers</text>
+      <text x="290" y="32">$6000</text><text x="470" y="62" text-anchor="middle" class="t inv">the game, loaded from disk into RAM</text>
+      <text x="290" y="92">32 KB of writable program RAM</text>
+      <text x="650" y="32">$E000</text><text x="695" y="62" text-anchor="middle">BIOS ROM</text>
+      <text x="740" y="32" text-anchor="end">$FFFF</text>
+    </g>
+  </svg>
+<figcaption>The memory layout of the Famicom with the Disk System attached. The patch overwrites bytes in the green region and in an unused part of the stack.</figcaption>
+</figure>
+<p>This project demonstrated two ways of activating the patch. The simpler approach, used to prototype the solution, simply overwrote the bytes during the title screen in the Mesen emulator. For the complete recording, I used controller inputs in BizHawk to cause arbitrary code execution (ACE) to make the game write the patch itself. This second mechanism for applying the patch is covered in the second half of this article.</p>
+</section>
+
+<section id="twopass">
+<h2>Two player updates per frame</h2>
+<p>To allow a second player to act simultaneously in the game, every per-player variable was located and a second copy of it was made. Then the game's player code was called twice every frame, one time on each copy.</p><p>Since the game logic hard-codes global addresses for the player code, the player being simulated is swapped into the "live" copy of the variables while the other copy sits in the shadow buffer. Then the characters are swapped and the code runs a second time.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 1-18</span><span class="n">1</span><span class="c">; Simultaneous 2-player (Mario + Luigi) patch for Super Mario Bros on the FDS.</span>
+<span class="n">2</span><span class="c">;</span>
+<span class="n">3</span><span class="c">; The game continues to have just one &quot;player object&quot;.  A second shadow buffer holds</span>
+<span class="n">4</span><span class="c">; each per-player variable and live and shadow buffers are exchanged once per frame.</span>
+<span class="n">5</span><span class="c">;</span>
+<span class="n">6</span><span class="c">;   frame:  pass 1: GameRoutines for the live player (input, physics, collision)</span>
+<span class="n">7</span><span class="c">;           swap    live &lt;-&gt; shadow variables as well as controllers</span>
+<span class="n">8</span><span class="c">;           pass 2: GameRoutines for the other player</span>
+<span class="n">9</span><span class="c">;           GameEngine (unchanged): enemies, platforms, items meet the live player</span>
+<span class="n">10</span><span class="c">;                                   live player has its sprite drawn</span>
+<span class="n">11</span><span class="c">;</span>
+<span class="n">12</span><span class="c">; Each player moves every frame; enemy collision and drawing alternate at 30Hz</span>
+<span class="n">13</span><span class="c">; While GameEngineSubroutine &lt; 8 (level entrance, pipes, vine, flagpole, life loss)</span>
+<span class="n">14</span><span class="c">; neither player is swapped: the other player is made a clone of the live player.</span>
+<span class="n">15</span><span class="c">; The two only diverge when control returns.</span>
+<span class="n">16</span><span class="c">;</span>
+<span class="n">17</span><span class="c">; Build options:  -D DUALDRAW draws both players every frame (new OAM layout below)</span>
+<span class="n">18</span></code></pre>
+<p>The game's main loop calls <code>GameRoutines</code> for the player, then the rest of <code>GameEngine</code> for everything else: enemies, power-ups, lifts, scrolling, drawing.</p><p>The patch replaces the 12 bytes that begin <code>GameCoreRoutine</code>. Those bytes picked the current player's pad and called <code>GameRoutines</code>. Instead, the patched code simply calls <code>TwoPass</code>, which runs pass 1, swaps, and falls into pass 2.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 59-70</span><span class="n">59</span><span class="c">; ----------------------------------------------------------------------------------</span>
+<span class="n">60</span><span class="c">; GameCoreRoutine beginning (replace &quot;use CurrentPlayer&#x27;s pad; jsr GameRoutines&quot;)</span>
+<span class="n">61</span>.segment &quot;P_CORE&quot;
+<span class="n">62</span>        <span class="c">; Live = 1 means Luigi&#x27;s variables occupy the game&#x27;s addresses. Live = 0</span>
+<span class="n">63</span>        <span class="c">; means Mario&#x27;s</span>
+<span class="n">64</span>        lda Live
+<span class="n">65</span>        beq :+
+<span class="n">66</span>        <span class="c">; Luigi is the live character now: swap to controller 2</span>
+<span class="n">67</span>        jsr SwapPads
+<span class="n">68</span>:       jsr TwoPass             <span class="c">; run the player code for both players</span>
+<span class="n">69</span>        nop                     <span class="c">; pads the patch to the 12 bytes it replaces</span>
+<span class="n">70</span></code></pre>
+<figure class="diagram" id="fig-twopass">
+  <canvas id="cv-twopass" width="760" height="330" role="img" aria-label="Animation of one frame: pass 1 runs with Mario's variables live, the exchange swaps forty bytes with the shadow buffer, pass 2 runs with Luigi's variables, then the game engine runs for whoever is live"></canvas>
+  <div class="ctl"><button type="button" id="tp-play">Pause</button><button type="button" id="tp-step">Step</button><label><input type="checkbox" id="tp-clone"> entering a pipe (clone instead of swap)</label></div>
+<figcaption>The TwoPass frame sequence. The existing game logic only interacts with the live column. Check the pipe box to see what happens while a player enters a pipe or climbs the flagpole.</figcaption>
+</figure>
+<p>After pass 2 returns, the remainder of the game routines observe data from whoever is live now.</p><p>We make one swap between Mario and Luigi per frame, between the two passes. The character who ran second stays live for the rest of the frame and goes first on the next one, which balances which memory these routines manipulate.</p><p>Thus, both characters move at 60 Hz, and each one meets enemies, power-ups and moving platforms at 30 Hz.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 109-169</span><span class="n">109</span><span class="c">; ----------------------------------------------------------------------------------</span>
+<span class="n">110</span>.segment &quot;STK&quot;                  <span class="c">; $0160-, not cleared/overwritten by the game</span>
+<span class="n">111</span>        <span class="c">; SHADOW+ISIZE: the shadow&#x27;s PlayerSize, 0, PlayerStatus</span>
+<span class="n">112</span>        .byte 1, 0, 0
+<span class="n">113</span><span class="c">; 0 = Mario is the live player (vars are live), 1 = Luigi</span>
+<span class="n">114</span>Live:   .byte 0
+<span class="n">115</span>
+<span class="n">116</span>TwoPass:
+<span class="n">117</span>        ldx #NTIMER             <span class="c">; the shadow player&#x27;s timers must tick</span>
+<span class="n">118</span>@tm:    lda SHADOW+ITIMER-1,x
+<span class="n">119</span>        beq :+                  <span class="c">; a timer at zero stays at zero</span>
+<span class="n">120</span>        dec SHADOW+ITIMER-1,x
+<span class="n">121</span>:       dex
+<span class="n">122</span>        bne @tm
+<span class="n">123</span>        jsr Pass1               <span class="c">; pass 1: the player code runs for the live player</span>
+<span class="n">124</span>        lda GameEngineSubroutine <span class="c">; the player&#x27;s current action state</span>
+<span class="n">125</span>        cmp #$08
+<span class="n">126</span>        bcs :+                  <span class="c">; 8 or above: not a scripted sequence</span>
+<span class="n">127</span>        <span class="c">; V=1: copy live vars to shadow copy, except size/status</span>
+<span class="n">128</span>        bit @rts
+<span class="n">129</span>        <span class="c">; states below 8: the shadow becomes a copy of the live player</span>
+<span class="n">130</span>        jmp Clone
+<span class="n">131</span>:       beq @swap               <span class="c">; state 8: normal play</span>
+<span class="n">132</span>        cmp #$0B
+<span class="n">133</span>        beq @swap               <span class="c">; B: both players lose the level and a life</span>
+<span class="n">134</span>        <span class="c">; 9/A/C (grow/shrink/fire flower): only affects the player who touched the</span>
+<span class="n">135</span>        <span class="c">; item. The shadow character will wait. Everything else in the level is</span>
+<span class="n">136</span>        <span class="c">; frozen.</span>
+<span class="n">137</span>.if DUALDRAW
+<span class="n">138</span>        jsr Exchange            <span class="c">; still draw the shadow/waiting player</span>
+<span class="n">139</span>        jsr DrawOther
+<span class="n">140</span>        jmp Exchange            <span class="c">; exchange back, so the same player stays live</span>
+<span class="n">141</span>.else
+<span class="n">142</span>        rts
+<span class="n">143</span>.endif
+<span class="n">144</span>@swap:
+<span class="n">145</span>        <span class="c">; GameEngine records the previous A state for the pass-2 player only</span>
+<span class="n">146</span>        jsr SavePrevA
+<span class="n">147</span>.if DUALDRAW
+<span class="n">148</span>        jsr DrawOther
+<span class="n">149</span>.endif
+<span class="n">150</span>        jsr Exchange            <span class="c">; live and shadow variables change places</span>
+<span class="n">151</span>        jsr OtherLive           <span class="c">; toggle Live and swap the controller bytes</span>
+<span class="n">152</span>        <span class="c">; pass 2: the player code runs for the other player and returns into</span>
+<span class="n">153</span>        <span class="c">; GameCoreRoutine</span>
+<span class="n">154</span>        jmp GameRoutines
+<span class="n">155</span><span class="c">; the address of an RTS opcode ($60). Bit 6 is set, so BIT on it sets V.</span>
+<span class="n">156</span>@rts = SwapPads_rts
+<span class="n">157</span>
+<span class="n">158</span><span class="c">; Make the other player live: toggle Live, then swap the controllers</span>
+<span class="n">159</span>OtherLive:
+<span class="n">160</span>        lda Live
+<span class="n">161</span>        eor #$01
+<span class="n">162</span>        sta Live
+<span class="n">163</span>SwapPads:
+<span class="n">164</span>        lda SavedJoypad1Bits    <span class="c">; exchange the two saved controller bytes</span>
+<span class="n">165</span>        ldy SavedJoypad2Bits
+<span class="n">166</span>        sty SavedJoypad1Bits
+<span class="n">167</span>        sta SavedJoypad2Bits
+<span class="n">168</span>SwapPads_rts:
+<span class="n">169</span>        rts</code></pre>
+<p><code>TwoPass</code> starts by decrementing the shadow player's five timers, because the game logic only decrements the live player's timers. We track which character is live with the <code>Live</code> variable. If <code>Live</code> is 0, Mario is the live character, with all his variables in the game's ordinary locations, and Luigi is in the shadow buffer. If <code>Live</code> is 1, Luigi is the live character and Mario is in the shadow buffer.</p><p>The same <code>Clone</code> routine either swaps the two characters or clones one onto the other. The flag set by the <code>bit @rts</code> line chooses which of the two things <code>Clone</code> does, without mutating any other registers.</p>
+</section>
+
+<section id="exchange">
+<h2>Exchanging 40 bytes of player state</h2>
+<p>The 40 bytes that represent the shadow character's game state are placed at <code>$013B-$0162</code>, in the lower part of the stack page. Since the game's stack never reaches this location, they hold the shadow player's values until the next swap.</p><p>The copy code walks runs of neighboring bytes to swap the two characters' variables.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 19-57</span><span class="n">19</span>.include &quot;smb_fds.inc&quot;
+<span class="n">20</span>
+<span class="n">21</span>.ifndef DUALDRAW
+<span class="n">22</span>DUALDRAW = 0
+<span class="n">23</span>.endif
+<span class="n">24</span>.ifndef LIFTSINK
+<span class="n">25</span>LIFTSINK = 2
+<span class="n">26</span>.endif
+<span class="n">27</span><span class="c">; intuited from label map</span>
+<span class="n">28</span>LargePlatformBoundBox = $C278
+<span class="n">29</span>
+<span class="n">30</span><span class="c">; note: $013B-$015F wiped at area load, $0160-62 survive.</span>
+<span class="n">31</span>SHADOW      = $013B
+<span class="n">32</span>                            <span class="c">; $0134-$0139 hold the score and timer digits and are</span>
+<span class="n">33</span>                            <span class="c">; not available.</span>
+<span class="n">34</span><span class="c">; intuited from the FDS label map</span>
+<span class="n">35</span>UpdateTopScore      = $6F9D
+<span class="n">36</span>VRAM_AddrTable_Low  = $605F
+<span class="n">37</span>VRAM_AddrTable_High = $6072
+<span class="n">38</span>A_Button = $80
+<span class="n">39</span>B_Button = $40
+<span class="n">40</span>Start_Button = $10
+<span class="n">41</span>
+<span class="n">42</span><span class="c">; Shadow copy. Copies runs of adjacent variables in loops during Exchange.</span>
+<span class="n">43</span>IZP    = 0                      <span class="c">; 10 zero-page variables (ZpTab)</span>
+<span class="n">44</span>IP4    = 10                     <span class="c">;  6 page-4 variables (P4Tab)</span>
+<span class="n">45</span>IP7    = 16                     <span class="c">; 15: $0700-$070E, physics and animation state</span>
+<span class="n">46</span><span class="c">; 5: $0781-$0785, the player&#x27;s timers (animation, jump/swim, running, block bounce,</span>
+<span class="n">47</span><span class="c">; side collision)</span>
+<span class="n">48</span>ITIMER = 31
+<span class="n">49</span>ICROUCH = 36                    <span class="c">;  1: CrouchingFlag</span>
+<span class="n">50</span><span class="c">; 3: PlayerSize, Player_Pos_ForScroll, PlayerStatus. These are never cloned.</span>
+<span class="n">51</span>ISIZE  = 37
+<span class="n">52</span>NSWAP  = 40
+<span class="n">53</span>NTIMER = 5
+<span class="n">54</span>IXPOS  = IZP + 6
+<span class="n">55</span>
+<span class="n">56</span><span class="c">; DUALDRAW: sprites $28-$47 are reserved for the shadow player</span>
+<span class="n">57</span>LUIGI_OAM   = $28</code></pre>
+<p><code>PlayerSize</code>, a scroll position and <code>PlayerStatus</code> (the power-up) all have to survive the level load routine. They are placed at <code>$0160-$0162</code>, because when a level loads, the game wipes memory up to <code>$015F</code> but never <code>$0160-$01FF</code>. That is how this patch allows both Mario's and Luigi's size and power-up status to survive from level to level. The rest of the shadow variables are rebuilt immediately when the level starts.</p>
+<figure class="diagram" id="fig-stack">
+  <svg viewBox="0 0 760 170" role="img" aria-label="Page 1 of memory: score digits at 0134, the shadow buffer at 013B to 0162, patch code from 0164 to 01DF, and the stack the game uses from 01E0 to 01FF">
+    <rect x="20" y="50" width="720" height="34" class="box2"/>
+    <rect x="166" y="50" width="104" height="34" class="hot"/>
+    <rect x="270" y="50" width="8" height="34" class="redf"/>
+    <rect x="281" y="50" width="349" height="34" class="acc"/>
+    <rect x="658" y="50" width="82" height="34" class="box"/>
+    <path d="M270,40 L270,96" class="lnd"/>
+    <g class="mono tiny">
+      <text x="20" y="42">$0100</text><text x="166" y="42">$013B</text><text x="270" y="30">$0160: the game's memory wipe stops here</text>
+      <text x="218" y="71" text-anchor="middle">shadow</text><text x="455" y="71" text-anchor="middle" class="t inv">patch code, 124 bytes</text><text x="699" y="71" text-anchor="middle">stack</text>
+      <text x="166" y="112">37 bytes rebuilt at each level start</text><text x="281" y="128">3 shadow bytes and Live survive</text><text x="740" y="112" text-anchor="end">32 bytes above patch</text><text x="740" y="42" text-anchor="end">$01FF</text>
+    </g>
+  </svg>
+<figcaption>The stack page. The game's stack grows down from <code>$01FF</code>, but it never grows past the top 32 bytes of the page, which leaves the 128 bytes below them free for the patch.</figcaption>
+</figure>
+<p><code>Exchange</code> swaps live and shadow. <code>Clone</code> copies live over shadow and does not mutate the live character. A clone skips the crouch flag, size and power-up, so a small Luigi who follows a big Mario into a pipe comes out still being small.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 171-231</span><span class="n">171</span>.segment &quot;TITLE&quot;
+<span class="n">172</span><span class="c">; low address bytes of the zero-page variables, in shadow order</span>
+<span class="n">173</span>ZpTab:  .byte &lt;PreviousA_B_Buttons, &lt;Player_State, &lt;PlayerFacingDir, &lt;Player_MovingDir
+<span class="n">174</span>        .byte &lt;Player_X_Speed, &lt;Player_PageLoc
+<span class="n">175</span>        .byte &lt;Player_X_Position, &lt;Player_Y_Speed, &lt;Player_Y_HighPos, &lt;Player_Y_Position
+<span class="n">176</span>
+<span class="n">177</span><span class="c">; exchange n adjacent variables at base with the shadow bytes at sh</span>
+<span class="n">178</span>.macro SWAPRUN base, sh, n
+<span class="n">179</span>        .local lp, st
+<span class="n">180</span>        ldx #n-1
+<span class="n">181</span>lp:     ldy base,x              <span class="c">; Y = live value</span>
+<span class="n">182</span>        lda sh,x                <span class="c">; A = shadow value</span>
+<span class="n">183</span>        bvs st                  <span class="c">; In clone mode skip the write to live memory.</span>
+<span class="n">184</span>        sta base,x              <span class="c">; live = shadow value</span>
+<span class="n">185</span>st:     tya
+<span class="n">186</span>        sta sh,x                <span class="c">; shadow = former live value</span>
+<span class="n">187</span>        dex
+<span class="n">188</span>        bpl lp
+<span class="n">189</span>.endmacro
+<span class="n">190</span>.macro SWAPTAB tab, page, sh, n <span class="c">; n variables listed in table tab</span>
+<span class="n">191</span>        .local lp, st
+<span class="n">192</span>        ldx #n-1
+<span class="n">193</span>lp:     ldy tab,x               <span class="c">; Y = low address byte of the variable</span>
+<span class="n">194</span>        lda a:page,y
+<span class="n">195</span>        pha                     <span class="c">; save the live value</span>
+<span class="n">196</span>        lda sh,x
+<span class="n">197</span>        bvs st                  <span class="c">; In clone mode skip the write to live memory.</span>
+<span class="n">198</span>        sta a:page,y
+<span class="n">199</span>st:     pla
+<span class="n">200</span>        sta sh,x                <span class="c">; shadow = former live value</span>
+<span class="n">201</span>        dex
+<span class="n">202</span>        bpl lp
+<span class="n">203</span>.endmacro
+<span class="n">204</span>
+<span class="n">205</span>Exchange:                       <span class="c">; Swapping live and shadow requires ~1,300 cycles</span>
+<span class="n">206</span>        clv                     <span class="c">; V=0 selects exchange</span>
+<span class="n">207</span><span class="c">; V = 1 copies 36 bytes to SHADOW without changing the live player.</span>
+<span class="n">208</span>Clone:
+<span class="n">209</span>        SWAPRUN Player_XSpeedAbsolute, SHADOW+IP7, 15
+<span class="n">210</span>        SWAPRUN PlayerAnimTimer, SHADOW+ITIMER, 5
+<span class="n">211</span>        SWAPTAB ZpTab, $0000, SHADOW+IZP, 10
+<span class="n">212</span>        SWAPTAB P4Tab, $0400, SHADOW+IP4, 6
+<span class="n">213</span>        <span class="c">; Skip crouch, size, scroll position and power status on a clone.</span>
+<span class="n">214</span>        bvs :+
+<span class="n">215</span>        ldx CrouchingFlag       <span class="c">; exchange CrouchingFlag</span>
+<span class="n">216</span>        lda SHADOW+ICROUCH
+<span class="n">217</span>        sta CrouchingFlag
+<span class="n">218</span>        stx SHADOW+ICROUCH
+<span class="n">219</span>        <span class="c">; exchange PlayerSize, Player_Pos_ForScroll and PlayerStatus</span>
+<span class="n">220</span>        ldx #2
+<span class="n">221</span>@sz:    ldy PlayerSize,x
+<span class="n">222</span>        lda SHADOW+ISIZE,x
+<span class="n">223</span>        sta PlayerSize,x
+<span class="n">224</span>        tya
+<span class="n">225</span>        sta SHADOW+ISIZE,x
+<span class="n">226</span>        dex
+<span class="n">227</span>.ifdef SHAREPOS                 <span class="c">; share Player_Pos_ForScroll for debug</span>
+<span class="n">228</span>        dex
+<span class="n">229</span>.endif
+<span class="n">230</span>        bpl @sz
+<span class="n">231</span>:       rts</code></pre>
+<p>We benchmarked the exchange routine at around 4.4% of each frame: about 1,300 of the 29,780 CPU cycles.</p>
+</section>
+
+<section id="together">
+<h2>Scripted movement and power-up transitions</h2>
+<p>The <code>GameEngineSubroutine</code> variable indicates whether a special animation is happening, such as entering a pipe, climbing a vine, or hitting the flagpole. A value of 8 means the game is in ordinary gameplay.</p><p>Many of these special animations (the ones below 8) move "the player" somewhere new. Since we cannot leave the other character behind, the shadow character's data is cloned from the live one each frame, and both get sent to the destination together.</p><p>When <code>GameEngineSubroutine</code> returns to 8, the next exchange lets them diverge again based on controller input.</p>
+<p><code>GameEngineSubroutine</code> values of 9, 10 and 12 correspond to the live player growing, shrinking and changing for the fire flower. The engine freezes everything else during these power-up periods. They have to affect the live player alone, not the shadow character, so the shadow character simply waits until the effect is resolved for the live character.</p><p>If <code>GameEngineSubroutine</code> is 11, the death sequence is active. It takes the same two-pass path as ordinary play, so the game updates both players and deducts one shared life.</p>
+</section>
+
+<section id="parity">
+<h2>Frame parity in collision detection</h2>
+<p>When I was first testing, Mario was immune to everything. He could walk right through a Goomba and could not even collect a mushroom. This was a consequence of a performance hack in the original Super Mario Bros. To save time, the original does collision checks between the player and items or enemies only on every other frame, when the low bit of <code>FrameCounter</code> is clear. Mario and Luigi trade places in lockstep with the low bit of <code>FrameCounter</code>, so Mario's turn in the engine always landed on exactly the frame that skipped the collision check in <code>PlayerEnemyCollision</code>.</p>
+<figure class="diagram" id="fig-parity">
+  <div class="strip" id="parity-strip" role="img" aria-label="Eight frames in a row. Who is live in the engine alternates Mario, Luigi. The original collision check runs only on even counter values, so it only sees Luigi in this example."></div>
+  <div class="ctl"><label><input type="checkbox" id="par-fix" checked> with the patch (check every frame)</label></div>
+<figcaption>This shows the original bug over eight frames. Clicking the box reveals how the fix simply checks collisions more often, avoiding Mario's collision immunity.</figcaption>
+</figure>
+<p>To patch out the optimization, the test is replaced by an instruction that sets the carry flag in exactly the way the branch wants. Ironically, by checking collisions every frame with one of the two characters, collisions still end up happening every other frame for each character. The result is a game that is more faithful to the original gameplay mechanics than I had expected when I imagined the collisions happening every other frame.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 385-398</span><span class="n">385</span>
+<span class="n">386</span><span class="c">; LSR moves FrameCounter bit 0 into carry. The enemy routine</span>
+<span class="n">387</span><span class="c">; skips odd frames and the hammer routine skips even frames.</span>
+<span class="n">388</span><span class="c">; With alternating players each test would always miss one brother.</span>
+<span class="n">389</span><span class="c">; Replace each LSR with a one-byte flag instruction so both tests</span>
+<span class="n">390</span><span class="c">; run for the live player on every frame.</span>
+<span class="n">391</span><span class="c">; PlayerEnemyCollision exits on BCS. Clear carry to fall through</span>
+<span class="n">392</span><span class="c">; to the remaining enemy and power-up checks.</span>
+<span class="n">393</span>.segment &quot;P_PEC&quot;
+<span class="n">394</span>        clc
+<span class="n">395</span><span class="c">; PlayerHammerCollision exits on BCC. Set carry to fall through</span>
+<span class="n">396</span><span class="c">; to the remaining hammer checks.</span>
+<span class="n">397</span>.segment &quot;P_PHC&quot;
+<span class="n">398</span>        sec</code></pre>
+<p>Giving Luigi a Fire Flower unexpectedly doubled the speed of Mario’s fireballs.</p><p>I had expected the game to check Mario’s fire power when he pressed B, but it surprised me that the very same branch skipped over the code to move the fireballs he’d already thrown. So when Luigi took his turn in <code>GameEngine</code> without fire power, the fireballs were frozen in the air. At half speed it took them twice as long to free up the two slots for the next pair.</p><p>To resolve this, I changed the displacement of the <code>BCC</code> from <code>ProcAirBubbles</code> to <code>ProcFireballs</code>. Without a flower Luigi still can’t throw a fireball, but at least he lets Mario’s move.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 399-406</span><span class="n">399</span>
+<span class="n">400</span><span class="c">; PlayerStatus determines whether a new fireball can be thrown.</span>
+<span class="n">401</span><span class="c">; A fireball already in flight must advance on both players&#x27; turns.</span>
+<span class="n">402</span><span class="c">; Otherwise it moves at half speed and occupies its slot twice as long.</span>
+<span class="n">403</span><span class="c">; Change only the branch displacement. The 6502 measures it from</span>
+<span class="n">404</span><span class="c">; the instruction following BCC, at $9631 + 2.</span>
+<span class="n">405</span>.segment &quot;P_FBALL&quot;
+<span class="n">406</span>        .byte ProcFireballs - ($9631 + 2)</code></pre>
+</section>
+
+<section id="buttons">
+<h2>Button history and jump timing</h2>
+<p>To make Mario jump higher I hold down A. To get him to jump a second time I have to let go of A first. The game keeps the previous state of the button in <code>PreviousA_B_Buttons</code> so it can distinguish the two scenarios.</p><p>Since Mario gets a turn in the player and controller code every frame, it needed to track the <code>PreviousA_B_Buttons</code> every frame. Unfortunately the instruction that remembered what I’d pressed was further down in <code>GameEngine</code>, by which time Luigi may be the <code>Live</code> Player and Mario may be relegated to the shadows. Therefore, a jump that started on Mario’s first pass would be cut short a frame later.</p>
+<figure class="diagram" id="fig-prev">
+  <div class="strip" id="prev-strip" role="img" aria-label="A held for six frames. Without SavePrevA, a press in pass 1 appears new again in pass 2."></div>
+  <div class="ctl"><label><input type="checkbox" id="prev-fix" checked> with <code>SavePrevA</code></label></div>
+<figcaption>The player holds A from frame 1 through frame 6. Uncheck “with SavePrevA” and watch the same press register again on frame 2.</figcaption>
+</figure>
+<p>It would have been convenient to save both buttons at the end of pass 1. Suppose, however, that I press B while Mario is in pass 1 and hold it until his next turn in <code>GameEngine</code>. A (jump) is checked in the player's movement code, which runs in every frame. However, B (fireball) is checked later in the part of the frame that handles enemies and fireballs. That happens every other frame, so the <code>PreviousA_B_Buttons</code> for Button B needs to update the previous button every other frame. So <code>SavePrevA</code> updates just one bit. The first <code>ASL</code> discards the old A bit and shifts B into bit 7. The second <code>ASL</code> puts the current A bit in the carry flag. A <code>ROR</code> then shifts it into bit 7 of <code>PreviousA_B_Buttons</code>, returning B to bit 6.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 371-384</span><span class="n">371</span>
+<span class="n">372</span><span class="c">; Save the pass-1 player&#x27;s A state before exchanging players.</span>
+<span class="n">373</span><span class="c">; GameEngine saves the pass-2 player&#x27;s buttons later in the frame.</span>
+<span class="n">374</span><span class="c">; B has to wait until this player reaches the fireball routine.</span>
+<span class="n">375</span><span class="c">; Saving B now would make a new press look like a held button</span>
+<span class="n">376</span><span class="c">; when the routine first gets a chance to inspect it.</span>
+<span class="n">377</span><span class="c">; These eight bytes replace the unused two-player TIME UP name.</span>
+<span class="n">378</span>.segment &quot;TWOTU&quot;
+<span class="n">379</span>SavePrevA:
+<span class="n">380</span>        asl PreviousA_B_Buttons <span class="c">; Discard old A and move saved B into bit 7.</span>
+<span class="n">381</span>        lda A_B_Buttons
+<span class="n">382</span>        asl                     <span class="c">; Shift current A into carry.</span>
+<span class="n">383</span>        ror PreviousA_B_Buttons <span class="c">; Insert current A and restore saved B to bit 6.</span>
+<span class="n">384</span>        rts</code></pre>
+<p>This left me with one final unfortunate consequence, where A was also being checked every other frame. The springboard checks for a new press, but it only checks the live character who gets to <code>GameEngine</code>, not the shadow character, that frame. If I pressed A on the intervening frame, I’d miss the high bounce even when the button press was timed correctly.</p><p>This was the least fortunate hack of the lot: I changed the test of the previous button state to <code>AND #$00</code>. This makes springboards easier than in the original, because you can hold A going into the bounce. At least correct timing also leads to the correct outcome, for veteran players.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 81-91</span><span class="n">81</span><span class="c">; JumpspringHandler already tests the current A button. Its second</span>
+<span class="n">82</span><span class="c">; test normally rejects a press that began on an earlier frame.</span>
+<span class="n">83</span>.segment &quot;P_SPRING&quot;
+<span class="n">84</span>        <span class="c">; Force Z = 1 for the previous-button test.</span>
+<span class="n">85</span>        and #$00
+<span class="n">86</span>                                <span class="c">; The spring samples only the pass-2 player.</span>
+<span class="n">87</span>                                <span class="c">; A press can start during pass 1 and be</span>
+<span class="n">88</span>                                <span class="c">; recorded before the spring sees it.</span>
+<span class="n">89</span>                                <span class="c">; Accept a held A during the bounce window</span>
+<span class="n">90</span>                                <span class="c">; so either player can get the high bounce</span>
+<span class="n">91</span>                                <span class="c">; regardless of frame parity.</span></code></pre>
+</section>
+
+<section id="scroll">
+<h2>Scroll limits for a shared screen</h2>
+<p>Without additional logic, if Mario runs too far ahead, the left edge of the screen passes Luigi, leaving him off frame. There’s no way for Mario to scroll back and get him.</p><p>The game already has guardrails to stop the screen from scrolling too far. I replaced the <code>LDA ScrollLock</code> in <code>ScrollHandler</code> with a call to <code>ScrollCheck</code> and added a new conditional on the other player which can return a nonzero value. Specifically the nonzero return happens if the other player is less than 24 pixels from the left edge.</p>
+<figure class="diagram" id="fig-scroll">
+  <canvas id="cv-scroll" width="760" height="200" role="img" aria-label="Interactive: move Mario to the right. The camera follows until Luigi is 24 pixels from the left edge, then it stops."></canvas>
+  <div class="ctl"><label>Mario <input type="range" id="sc-m" min="0" max="700" value="260"></label><label>Luigi <input type="range" id="sc-l" min="0" max="700" value="150"></label></div>
+<figcaption>Drag Luigi toward the left edge, then move Mario to the right. Move Luigi forward again to let the screen scroll.</figcaption>
+</figure>
+<p>Without the other changes described above, Luigi could keep Mario from ever finishing a level. All he would have had to do was stand far enough back that Mario reached the flagpole at the extreme right of the screen. Mario would slide down, start walking to the castle and get set right back on the pole by the code that kept him on screen.</p><p>Fortunately, the previous idea of making <code>GameEngineSubroutine</code> &lt; 8 cause both players to animate together allows Luigi to follow Mario down the pole. During the flagpole states, <code>GameEngineSubroutine</code> 4 and 5, the screen scrolls automatically at three pixels a frame until Mario and Luigi are both roughly in the center.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 240-278</span><span class="n">240</span>
+<span class="n">241</span><span class="c">; Return the effective lock in A, with Z set when scrolling is allowed.</span>
+<span class="n">242</span><span class="c">; During play, stop the leader if the partner is within 24 pixels of</span>
+<span class="n">243</span><span class="c">; the left edge. In states 4 and 5 the partner follows the leader.</span>
+<span class="n">244</span><span class="c">; Let the screen catch up during the slide and the walk to the castle.</span>
+<span class="n">245</span><span class="c">; Otherwise the right edge can push the player back onto the pole.</span>
+<span class="n">246</span><span class="c">; Request 3 pixels per frame until the adjusted X falls below $70,</span>
+<span class="n">247</span><span class="c">; then use the logic of the game&#x27;s own scroll lock.</span>
+<span class="n">248</span>ScrollCheck:
+<span class="n">249</span>        lda GameEngineSubroutine
+<span class="n">250</span>        sec
+<span class="n">251</span>        sbc #$04
+<span class="n">252</span>        cmp #$02                <span class="c">; carry clear if the state is 4 or 5</span>
+<span class="n">253</span>        bcc :+
+<span class="n">254</span>        jmp ScrollNormal        <span class="c">; any other state</span>
+<span class="n">255</span><span class="c">; Start with the low byte of the live player&#x27;s X coordinate.</span>
+<span class="n">256</span>:       lda Player_X_Position
+<span class="n">257</span>        <span class="c">; C = 0, so SBC computes screen X minus one.</span>
+<span class="n">258</span>        sbc ScreenLeft_X_Pos
+<span class="n">259</span>        cmp #$70
+<span class="n">260</span>        <span class="c">; Use ScrollLock when the adjusted X is below $70.</span>
+<span class="n">261</span>        bcc @lock
+<span class="n">262</span>        lda #$03                <span class="c">; request a scroll of 3 px</span>
+<span class="n">263</span>        sta Player_X_Scroll
+<span class="n">264</span>        lda #$00                <span class="c">; A = 0 and Z set: scrolling is allowed</span>
+<span class="n">265</span>        rts
+<span class="n">266</span>@lock:  lda ScrollLock
+<span class="n">267</span>        rts
+<span class="n">268</span>
+<span class="n">269</span>.segment &quot;STK&quot;
+<span class="n">270</span>ScrollNormal:
+<span class="n">271</span>        lda SHADOW+IXPOS        <span class="c">; the shadow player&#x27;s X position</span>
+<span class="n">272</span>        sec
+<span class="n">273</span>        sbc ScreenLeft_X_Pos    <span class="c">; its distance from the left screen edge</span>
+<span class="n">274</span>        cmp #$18
+<span class="n">275</span>        lda #$01                <span class="c">; A = 1 and Z clear: locked</span>
+<span class="n">276</span>        bcc :+                  <span class="c">; closer than 24 px: keep the lock</span>
+<span class="n">277</span>        lda ScrollLock          <span class="c">; otherwise return the game&#x27;s own lock value</span>
+<span class="n">278</span>:       rts</code></pre>
+<p>Both <code>LDA ScrollLock</code> and <code>JSR ScrollCheck</code> need three bytes. The <code>BNE</code> immediately following those three bytes is still there, so I need to avoid twiddling the zero flag when returning results in register A. The strange jump to <code>ScrollNormal</code> is an artifact of me running out of code space. The routine had to continue on a stack page, but since the stack stayed the same, a plain jmp worked fine.</p>
+</section>
+
+<section id="lifts">
+<h2>Collision detection on moving platforms</h2>
+<p>The hardest part of getting both players to jump was getting them to stand still on a lift. A descending lift would leave Mario in midair for a frame, just long enough for the game to ignore my request to jump.</p><p>A lift occupies an enemy slot. Every frame the enemy code moved the lift and took one passenger along with it. On the next frame it took the other passenger.</p>
+<p>The game already had a function for deciding whether Mario was standing on a large platform, so I called it again at the end of pass 1, before exchanging Mario and Luigi. Since Mario’s bounding box was already up to date after having finished <code>PlayerCtrlRoutine</code>, the pieces were in place to call the routine. The lift’s bounding box was still where the lift had been before its last move.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 280-312</span><span class="n">280</span><span class="c">; ----------------------------------------------------------------------------------</span>
+<span class="n">281</span><span class="c">; This function originally carried only the pass-2 (shadow) player. On a descending</span>
+<span class="n">282</span><span class="c">; lift the other player could lose contact for a frame, which would prevent that</span>
+<span class="n">283</span><span class="c">; player from jumping on that frame.</span>
+<span class="n">284</span><span class="c">; Instead, with this patch, both players are checked before the frame ends.</span>
+<span class="n">285</span><span class="c">;</span>
+<span class="n">286</span><span class="c">; Pass1 calls GameRoutines first so the player&#x27;s box is current.</span>
+<span class="n">287</span><span class="c">; PlatLoop then scans the five enemy slots for large platforms.</span>
+<span class="n">288</span><span class="c">; For each candidate, rebuild the platform box and run the game&#x27;s</span>
+<span class="n">289</span><span class="c">; collision test. If the player landed here, update the Y position.</span>
+<span class="n">290</span><span class="c">; GameEngine still handles pass 2, so the platform itself need only</span>
+<span class="n">291</span><span class="c">; move once per frame.</span>
+<span class="n">292</span><span class="c">; Overwrites the &quot;THANK YOU LUIGI!&quot; text, which is never displayed</span>
+<span class="n">293</span><span class="c">; CurrentPlayer is always considered to be Mario.</span>
+<span class="n">294</span>.segment &quot;LUIGIMSG&quot;
+<span class="n">295</span><span class="c">; ObjectOffset is left modified; no code reads it before setting it</span>
+<span class="n">296</span>Pass1:  jsr GameRoutines
+<span class="n">297</span>        <span class="c">; iterate through enemy slots 4 down to 0 then continue the second half of</span>
+<span class="n">298</span>        <span class="c">; this routine in the PlatLoop location explained below.</span>
+<span class="n">299</span>        ldx #$04
+<span class="n">300</span>        jmp PlatLoop
+<span class="n">301</span>
+<span class="n">302</span><span class="c">; The saved box describes the lift before its last move.</span>
+<span class="n">303</span><span class="c">; Rebuild it at the current position before checking the player.</span>
+<span class="n">304</span><span class="c">; Match the preparation in RunLargePlatform, including the</span>
+<span class="n">305</span><span class="c">; relative coordinates used to form the box.</span>
+<span class="n">306</span>LiftCheck:
+<span class="n">307</span>        jsr GetEnemyOffscreenBits
+<span class="n">308</span>        <span class="c">; Another object may have used the relative coordinates slot since the lift</span>
+<span class="n">309</span>        <span class="c">; was last processed.</span>
+<span class="n">310</span>        jsr RelativeEnemyPosition
+<span class="n">311</span>        jsr LargePlatformBoundBox
+<span class="n">312</span>        jmp LargePlatformCollision</code></pre>
+<figure class="diagram" id="fig-lift">
+  <canvas id="cv-lift" width="760" height="230" role="img" aria-label="Animation of a brother standing on a descending lift. Checked every other frame he hovers one or two pixels above it; with a sink of two pixels he stays on."></canvas>
+  <div class="ctl"><button type="button" id="lf-play">Pause</button><label>sink <input type="range" id="lf-sink" min="0" max="3" value="2"> <span id="lf-sinkv">2</span> px</label></div>
+<figcaption>Set the sink to zero and watch the gap open between Mario’s feet and the descending lift. At two pixels the next collision check still detects contact.</figcaption>
+</figure>
+<p>There’s a difference of a pixel or two between where Mario’s feet are and where the lift is expecting to find them. It depends on whether the lift has had a chance to move down since the last time the game put Mario on it.</p><p>I added two <code>INC Player_Y_Position</code> instructions immediately after the call that puts Mario on the lift. While this could theoretically cause Mario to sink through it, the next call to <code>PositionPlayerOnVPlat</code> computes his Y coordinate all over again from the position of the lift. So, he only ever sinks two pixels and the lift is thicker than that.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 313-353</span><span class="n">313</span>
+<span class="n">314</span>.segment &quot;TRANS&quot;
+<span class="n">315</span><span class="c">; On alternate checks the lift is one step ahead of the player.</span>
+<span class="n">316</span><span class="c">; Leave LIFTSINK pixels of overlap to cover a 1-2 pixel descent.</span>
+<span class="n">317</span><span class="c">; PositionPlayerOnVPlat resets Y to the surface on each contact,</span>
+<span class="n">318</span><span class="c">; so the extra overlap cannot accumulate.</span>
+<span class="n">319</span>PosOnLift:
+<span class="n">320</span>        jsr PositionPlayerOnVPlat
+<span class="n">321</span>        .repeat LIFTSINK
+<span class="n">322</span>        inc Player_Y_Position
+<span class="n">323</span>        .endrepeat
+<span class="n">324</span>        rts
+<span class="n">325</span>
+<span class="n">326</span><span class="c">; Occupies the body of CheckPlayerName (the status-bar name swap), which is unused.</span>
+<span class="n">327</span><span class="c">; rts returns to the caller of Pass1 due to the jump here, rather than to Pass1</span>
+<span class="n">328</span><span class="c">; itself</span>
+<span class="n">329</span>.segment &quot;CHKNAME&quot;
+<span class="n">330</span>PlatLoop:
+<span class="n">331</span>        stx ObjectOffset
+<span class="n">332</span>        lda Enemy_Flag,x
+<span class="n">333</span>        beq @nx                 <span class="c">; skip empty enemy slots</span>
+<span class="n">334</span>        lda Enemy_ID,x
+<span class="n">335</span>        cmp #$24                <span class="c">; object IDs $24-$2A are the large platforms</span>
+<span class="n">336</span>        bcc @nx
+<span class="n">337</span>        cmp #$2B
+<span class="n">338</span>        bcs @nx
+<span class="n">339</span>        jsr LiftCheck                   <span class="c">; returns with X = ObjectOffset</span>
+<span class="n">340</span>        txa
+<span class="n">341</span>        <span class="c">; Check: is the player standing on this platform?</span>
+<span class="n">342</span>        cmp PlatformCollisionFlag,x
+<span class="n">343</span>        bne @nx
+<span class="n">344</span>        <span class="c">; position the player on the platform. rts returns to the caller of Pass1,</span>
+<span class="n">345</span>        <span class="c">; not to Pass1 itself</span>
+<span class="n">346</span>        jsr PosOnLift
+<span class="n">347</span>@nx:    dex
+<span class="n">348</span>        bpl PlatLoop
+<span class="n">349</span>        rts
+<span class="n">350</span>
+<span class="n">351</span>.segment &quot;P_CHKNAME&quot;
+<span class="n">352</span>        <span class="c">; CheckPlayerName returns immediately, to preserve that call site</span>
+<span class="n">353</span>        rts</code></pre>
+<p>On a horizontal lift the immediate issue was much easier to recognize. Mario traveled half as far as the lift did and slid off the back. The <code>ASL $00</code> doubled the distance he traveled on alternate frames.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 354-370</span><span class="n">354</span>
+<span class="n">355</span><span class="c">; PositionPlayerOnHPlat applies $00 only on alternate frames.</span>
+<span class="n">356</span><span class="c">; Double it, then restore A and carry for the original ADC $00.</span>
+<span class="n">357</span><span class="c">; ASL changes carry, so CLC must follow the shift.</span>
+<span class="n">358</span>.segment &quot;OLDSPR&quot;               <span class="c">; Occupies the former MoveSpritesOffscreen loop.</span>
+<span class="n">359</span>HPlatCarry:
+<span class="n">360</span>        asl $00                 <span class="c">; double the platform&#x27;s movement for this frame</span>
+<span class="n">361</span>        lda Player_X_Position
+<span class="n">362</span>        clc
+<span class="n">363</span>        rts
+<span class="n">364</span>
+<span class="n">365</span>.segment &quot;P_HPLAT&quot;
+<span class="n">366</span>        jsr HPlatCarry
+<span class="n">367</span><span class="c">; &quot;jsr DoNothing1&quot; is redirected to DoNothing2, which is equivalent. This frees</span>
+<span class="n">368</span><span class="c">; $72B4-$72B8.</span>
+<span class="n">369</span>.segment &quot;P_DN1&quot;
+<span class="n">370</span>        .byte &lt;DoNothing2</code></pre>
+</section>
+
+<section id="sprites">
+<h2>Drawing both Mario and Luigi</h2>
+<p>A large Mario takes eight sprites to draw. The Famicom can display 64 sprites in a frame, but only eight on any one scanline. When too many sprites overlap a scanline, their order in object attribute memory (OAM) determines which ones disappear. Super Mario Bros. shuffles that order every frame so that the affected objects <code>flicker</code>. An enemy that lost the same comparison every frame could disappear entirely.</p>
+<p>I built two ways to render both characters. With DUALDRAW=0, the game draws whichever player was live in <code>GameEngine</code>. Mario and Luigi each appeared 30 times a second. To draw both players every frame for DUALDRAW=1, eight additional OAM entries were needed. At four bytes apiece, they occupy offsets <code>$28–$47</code>. These were removed from the rotating pool of utility OAM entries, used to draw enemies, fireballs, blocks, and other objects.</p>
+<figure class="diagram" id="fig-oam">
+  <div class="oam" id="oam-grid" role="img" aria-label="The 64 sprite slots. Slots for the player are fixed, slots for enemies rotate through the pool by a different amount on each of three frames."></div>
+  <div class="ctl"><button type="button" id="oam-play">Pause</button><label><input type="checkbox" id="oam-dual" checked> <code>dual</code> build</label><span id="oam-phase" class="mut"></span></div>
+<figcaption>Each square represents one of the 64 OAM entries. Red and green mark the two players’ entries. Blue shows how the five enemies utilize and rotate through the remaining free space of utility OAM entries.</figcaption>
+</figure>
+
+<pre class="asm"><code><span class="f">src/coop.s, lines 92-107</span><span class="n">92</span>
+<span class="n">93</span>.if DUALDRAW
+<span class="n">94</span><span class="c">; Reserve eight OAM entries for pass 1. Start the shuffle at $48.</span>
+<span class="n">95</span><span class="c">; The three displacements must total $B8 so each offset returns to</span>
+<span class="n">96</span><span class="c">; its starting point after three frames. Keep each object&#x27;s entries</span>
+<span class="n">97</span><span class="c">; contiguous in all three phases.</span>
+<span class="n">98</span>.segment &quot;P_SHUF&quot;
+<span class="n">99</span>        lda #LUIGI_OAM+$20      <span class="c">; the preset changes from $28 to $48</span>
+<span class="n">100</span>.segment &quot;P_SHUFAMT&quot;
+<span class="n">101</span>        <span class="c">; SprShuffleAmt+0 changes from $58 to $38, so that $38+$48+$38 = $B8</span>
+<span class="n">102</span>        .byte $38
+<span class="n">103</span>.segment &quot;P_SPROFS&quot;
+<span class="n">104</span>        <span class="c">; Initial OAM byte offsets in table order: player, enemies 0-4,</span>
+<span class="n">105</span>        <span class="c">; slots 5 and 6, blocks, bubbles and fireballs.</span>
+<span class="n">106</span>        .byte $04,   $48,$60,$80,$98,$b0,     $c8,  $c8, $e0,$f0,  $f0,$f4,$f8,      $78,$7c
+<span class="n">107</span>.endif</code></pre>
+<p>In spite of the name <code>LUIGI_OAM</code>, Mario spends half his time in those eight slots. <code>DrawOther</code> uses them for whoever went first, then puts the sprite offset back to <code>$04</code> for the second pass.</p><p>To keep Luigi green I OR <code>Live</code> into the sprite attributes. That selects palette 1 for Luigi and has no effect on Mario. I still have an unsolved bug here, because when Luigi gets fire power, Mario changes color.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 407-430</span><span class="n">407</span>
+<span class="n">408</span><span class="c">; PlayerAttr selects sprite palette 1 for Luigi (Live = 1).</span>
+<span class="n">409</span>.segment &quot;OLDSPR&quot;
+<span class="n">410</span>PlayerAttr:
+<span class="n">411</span>        lda Player_SprAttrib
+<span class="n">412</span>        <span class="c">; Set palette bit 0 for Luigi. Mario leaves it unchanged.</span>
+<span class="n">413</span>        ora Live
+<span class="n">414</span>        rts
+<span class="n">415</span>
+<span class="n">416</span>.if DUALDRAW
+<span class="n">417</span>.segment &quot;STK&quot;
+<span class="n">418</span><span class="c">; Draw pass 1 in the reserved entries before the exchange.</span>
+<span class="n">419</span><span class="c">; Restore offset $04 for the normal draw in GameEngine.</span>
+<span class="n">420</span>DrawOther:
+<span class="n">421</span>        <span class="c">; point the player&#x27;s sprite offset at the reserved slots</span>
+<span class="n">422</span>        lda #LUIGI_OAM
+<span class="n">423</span>        sta Player_SprDataOffset
+<span class="n">424</span>        jsr PlayerGfxHandler
+<span class="n">425</span>        lda #$04                <span class="c">; restore the normal offset</span>
+<span class="n">426</span>        sta Player_SprDataOffset
+<span class="n">427</span>        rts
+<span class="n">428</span>.endif
+<span class="n">429</span>
+<span class="n">430</span>.assert SHADOW + ISIZE = $0160, error, &quot;shadow size/status must sit in the uncleared stack area&quot;</code></pre>
+</section>
+
+<section id="space">
+<h2>Finding 987 free bytes in a full game</h2>
+<p>Of the 987 bytes in the patch, 128 fit safely in the stack page. That leaves 859 bytes to account for in a 32 KB region already entirely occupied by 32 KB of Super Mario Brothers.</p>
+<figure class="diagram" id="fig-sites">
+<div class="sites"><svg viewBox="0 0 760 96" role="img" aria-label="The 32 KB of program RAM from 6000 to DFFF with the 28 patch sites marked; most are a few bytes wide"><rect x="20" y="34" width="720" height="30" class="box"/>
+<rect x="23.0" y="34" width="5.6" height="30" class="acc"/>
+<rect x="30.2" y="30" width="2.0" height="38" class="redf"/>
+<rect x="32.1" y="30" width="2.0" height="38" class="redf"/>
+<rect x="32.2" y="34" width="2.0" height="30" class="acc"/>
+<rect x="32.9" y="34" width="7.2" height="30" class="acc"/>
+<rect x="40.5" y="30" width="2.0" height="38" class="redf"/>
+<rect x="61.0" y="30" width="2.0" height="38" class="redf"/>
+<rect x="62.8" y="34" width="2.0" height="30" class="acc"/>
+<rect x="67.2" y="30" width="2.0" height="38" class="redf"/>
+<rect x="67.2" y="34" width="2.0" height="30" class="acc"/>
+<rect x="95.5" y="34" width="2.0" height="30" class="acc"/>
+<rect x="108.6" y="30" width="2.0" height="38" class="redf"/>
+<rect x="113.8" y="30" width="2.0" height="38" class="redf"/>
+<rect x="114.4" y="30" width="2.0" height="38" class="redf"/>
+<rect x="124.3" y="30" width="2.0" height="38" class="redf"/>
+<rect x="124.4" y="34" width="2.0" height="30" class="acc"/>
+<rect x="284.1" y="30" width="2.0" height="38" class="redf"/>
+<rect x="288.0" y="30" width="2.0" height="38" class="redf"/>
+<rect x="324.8" y="30" width="2.0" height="38" class="redf"/>
+<rect x="340.3" y="30" width="2.0" height="38" class="redf"/>
+<rect x="383.3" y="30" width="2.0" height="38" class="redf"/>
+<rect x="504.4" y="30" width="2.0" height="38" class="redf"/>
+<rect x="513.8" y="30" width="2.0" height="38" class="redf"/>
+<rect x="517.0" y="30" width="2.0" height="38" class="redf"/>
+<rect x="580.2" y="34" width="2.0" height="30" class="acc"/>
+<rect x="582.3" y="34" width="2.0" height="30" class="acc"/>
+<rect x="649.1" y="30" width="2.0" height="38" class="redf"/>
+<rect x="740.0" y="30" width="2.0" height="38" class="redf"/>
+<g class="mono tiny"><text x="20" y="24" text-anchor="start">$6000</text><text x="200" y="24" text-anchor="middle">$8000</text><text x="380" y="24" text-anchor="middle">$A000</text><text x="560" y="24" text-anchor="middle">$C000</text><text x="740" y="24" text-anchor="end">$DFFF</text><text x="20" y="84">the game, 32 KB. Plus 128 bytes at $0160 in the stack page.</text></g></svg>
+<div class="tw"><table><tr><th>Address</th><th>Bytes</th><th>What</th></tr><tr><td>$0160</td><td>128</td><td><span class="dot" style="background:var(--luigi)"></span>Three persistent shadow bytes, Live and 124 bytes for TwoPass, controller input, scrolling, IRQ handling and DrawOther</td></tr><tr><td>$6087</td><td>256</td><td><span class="dot" style="background:var(--luigi)"></span>the frame routine, rewritten with the timer split</td></tr><tr><td>$61CF</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>sprite shuffle: pool starts at $48</td></tr><tr><td>$6226</td><td>3</td><td><span class="dot" style="background:var(--mario)"></span>sprite clearing jumps to the faster version</td></tr><tr><td>$6229</td><td>13</td><td><span class="dot" style="background:var(--luigi)"></span>new code: HPlatCarry, PlayerAttr (was the old sprite clearing loop)</td></tr><tr><td>$624B</td><td>326</td><td><span class="dot" style="background:var(--luigi)"></span>new code: tables, Exchange, Split, ClearSprites, title menu (was the menu and attract demo)</td></tr><tr><td>$63A4</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>victory walk draws both</td></tr><tr><td>$6749</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>no 1P/2P cursor on the title</td></tr><tr><td>$679E</td><td>8</td><td><span class="dot" style="background:var(--luigi)"></span>SavePrevA replaces the name in the two-player TIME UP message</td></tr><tr><td>$6865</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>CheckPlayerName becomes rts</td></tr><tr><td>$6866</td><td>32</td><td><span class="dot" style="background:var(--luigi)"></span>new code: PlatLoop (was CheckPlayerName)</td></tr><tr><td>$6D6E</td><td>20</td><td><span class="dot" style="background:var(--luigi)"></span>new code: Pass1, LiftCheck (was the THANK YOU LUIGI! text)</td></tr><tr><td>$6FC2</td><td>15</td><td><span class="dot" style="background:var(--mario)"></span>sprite shuffle: starting offsets</td></tr><tr><td>$70AB</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>sprite shuffle: first amount $38</td></tr><tr><td>$70C9</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>a call retargeted to free 5 bytes</td></tr><tr><td>$728C</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>TransposePlayers becomes sec / rts</td></tr><tr><td>$728E</td><td>41</td><td><span class="dot" style="background:var(--luigi)"></span>ScrollCheck and PosOnLift replace the body of TransposePlayers</td></tr><tr><td>$8EF2</td><td>12</td><td><span class="dot" style="background:var(--mario)"></span>hook: the main loop calls TwoPass</td></tr><tr><td>$8FA5</td><td>3</td><td><span class="dot" style="background:var(--mario)"></span>hook: scroll check</td></tr><tr><td>$9632</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>Update existing fireballs every frame</td></tr><tr><td>$98F3</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>Accept held A during the bounce window</td></tr><tr><td>$A094</td><td>34</td><td><span class="dot" style="background:var(--mario)"></span>maze castles: send both brothers back</td></tr><tr><td>$B61C</td><td>3</td><td><span class="dot" style="background:var(--mario)"></span>Double the horizontal displacement per carry</td></tr><tr><td>$B7CB</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>hammer collision: check every frame</td></tr><tr><td>$B85A</td><td>1</td><td><span class="dot" style="background:var(--mario)"></span>enemy collision: check every frame</td></tr><tr><td>$C397</td><td>7</td><td><span class="dot" style="background:var(--luigi)"></span>Finish BlockBufferCollision in the unused ResidualMiscObjectCode region</td></tr><tr><td>$C3F5</td><td>65</td><td><span class="dot" style="background:var(--luigi)"></span>BlockBufferCollision, faster</td></tr><tr><td>$CFD5</td><td>3</td><td><span class="dot" style="background:var(--mario)"></span>hook: Luigi&#x27;s palette</td></tr><tr><td>$DFFE</td><td>2</td><td><span class="dot" style="background:var(--mario)"></span>IRQ vector</td></tr></table></div></div>
+<figcaption>The dual build writes to 29 regions. Green marks space used for new routines and data. Red marks changes to the existing program, including calls to those routines.</figcaption>
+</figure>
+<p>To make room for a two-player game I ironically got rid of the option to play a two-player game.</p><p>No 1 PLAYER GAME / 2 PLAYER GAME selection was needed since the game would already start with both players. The demo mode was also deleted. Both of these ideas freed 326 bytes in which to fit the replacement menu, several routines and their tables.</p><p>Then there was the <code>TransposePlayers</code> function, which switched players between turns for the legacy 2 player mode. It got trimmed down to <code>SEC</code> followed by <code>RTS</code>, and I was able to reuse the next 41 bytes.</p><p>Even the names of the characters turned out to be useful. <code>SavePrevA</code> went in the two-player TIME UP message where it used to say MARIO. <code>Pass1</code> and <code>LiftCheck</code> squeezed into “THANK YOU LUIGI!”</p><p>Instead, I'd like to heartily say: "THANK YOU DEVELOPERS!" for making such an awesome game that holds up more than 40 years later.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 232-239</span><span class="n">232</span>
+<span class="n">233</span><span class="c">; Return the single-player result with carry set. The brothers share</span>
+<span class="n">234</span><span class="c">; one turn, so no saved player needs to be brought back into play.</span>
+<span class="n">235</span><span class="c">; Reuse the space following this two-byte stub.</span>
+<span class="n">236</span>.segment &quot;P_TRANS&quot;
+<span class="n">237</span>        sec
+<span class="n">238</span>        rts
+<span class="n">239</span>.segment &quot;TRANS&quot;</code></pre>
+
+</section>
+
+<section id="speed">
+<h2>Reducing CPU time per frame</h2>
+<p>A particularly busy frame in Super Mario Bros. took about 27,900 of the 29,780 CPU cycles available to me. The 2 player patch added an additional 5,000. Therefore, in certain levels the initial prototype missed the deadline for 20% of the frames.</p>
+<figure class="diagram" id="fig-budget">
+  <canvas id="cv-budget" width="760" height="210" role="img" aria-label="Bars of CPU time in a busy frame against the 29,780 cycle limit: the original game, co-op before the speed work, and co-op after"></canvas>
+<figcaption>The bars illustrate how the cost of a second player compares with the time available in one frame from playing through all the levels.</figcaption>
+</figure>
+<p>I found 1,600 cycles on a busy frame by altering the mechanism by which the game awaited the coin counter.</p><p>The mechanism in the original is interesting. As written, there is a sprite underneath the counter. The game actually waits for the video hardware to report that sprite 0 has overlapped the background. That indicates the television finished drawing the status bar so it is safe to change the scroll position for the rest of the picture. In the meanwhile the CPU polls, asking if it has been reached.</p>
+<p>Instead I set a timer to interrupt the CPU just below the status bar. I start it near the beginning of the nonmaskable interrupt (NMI) routine and continue with the computation for the frame. The timer interrupt (IRQ) takes care of the scroll change.</p>
+<figure class="diagram" id="fig-split">
+  <canvas id="cv-split" width="760" height="250" role="img" aria-label="Animation of the picture being drawn top to bottom with the CPU's activity beside it. The original spins until sprite 0 is hit; the patch runs game logic and is interrupted by the disk system's timer."></canvas>
+  <div class="ctl"><button type="button" id="sp-play">Pause</button><label><input type="checkbox" id="sp-irq" checked> timer interrupt</label></div>
+<figcaption>This shows how Mario draws the status bar. Uncheck the box to see how much time the original code takes to wait for sprite 0.</figcaption>
+</figure>
+<pre class="asm"><code><span class="f">src/coop.s, lines 432-445</span><span class="n">432</span><span class="c">; ==================================================================================</span>
+<span class="n">433</span><span class="c">; The second pass adds about 5,000 cycles. At the original peak of</span>
+<span class="n">434</span><span class="c">; 27,900 cycles, only about 1,880 cycles remain before the next frame.</span>
+<span class="n">435</span><span class="c">; Recover time in the scroll split, sprite clear and tile lookups.</span>
+<span class="n">436</span><span class="c">; Write the 16-bit reload value at $4020-$4021. Bit 1 of $4022</span>
+<span class="n">437</span><span class="c">; starts the timer. Read $4030 to acknowledge the interrupt.</span>
+<span class="n">438</span>FDS_TIMER   = $4020
+<span class="n">439</span><span class="c">; number of CPU cycles from the start of the NMI to the bottom of the status bar</span>
+<span class="n">440</span>SPLIT_TIME  = $16C0
+<span class="n">441</span>
+<span class="n">442</span><span class="c">; The NMI segment occupies $6087-$6186 inclusive, including P4Tab.</span>
+<span class="n">443</span><span class="c">; Start the FDS timer before doing the standard frame updates.</span>
+<span class="n">444</span><span class="c">; The IRQ changes the scroll below the status bar, saving about</span>
+<span class="n">445</span><span class="c">; 1,600 cycles of polling for sprite 0 on a busy frame.</span></code></pre>
+<p>There was one complication in the new design for having the timer change the scroll. By the time the interrupt fires the game may have determined the next frame's scroll already, so the scroll for the current frame needs to be saved to a memory location and copied back during the interrupt.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 446-604</span><span class="n">446</span>.segment &quot;NMI&quot;
+<span class="n">447</span>Nmi:    cli                     <span class="c">; allow the timer IRQ during the NMI routine</span>
+<span class="n">448</span>        lda #&lt;SPLIT_TIME        <span class="c">; low byte, $C0</span>
+<span class="n">449</span>        <span class="c">; BIOS: the value $C0 here routes IRQs to the game&#x27;s vector at $DFFE</span>
+<span class="n">450</span>        sta $0101
+<span class="n">451</span>        sta FDS_TIMER           <span class="c">; timer reload, low byte</span>
+<span class="n">452</span>        lda #&gt;SPLIT_TIME
+<span class="n">453</span>        sta FDS_TIMER+1         <span class="c">; timer reload, high byte</span>
+<span class="n">454</span>        lda Sprite0HitDetectFlag <span class="c">; 1 if this screen has a status bar</span>
+<span class="n">455</span>        asl
+<span class="n">456</span>        sta FDS_TIMER+2         <span class="c">; 2 starts the timer; 0 leaves it stopped</span>
+<span class="n">457</span>        <span class="c">; Record a pending split only when the timer is armed.</span>
+<span class="n">458</span>        sta WaitSplit+1
+<span class="n">459</span>        <span class="c">; Snapshot the scroll before game logic updates it. The IRQ must use</span>
+<span class="n">460</span>        <span class="c">; the value for the frame currently being drawn.</span>
+<span class="n">461</span>        lda HorizontalScroll
+<span class="n">462</span>        sta SplitX+1            <span class="c">; Patch the immediate operand of LDA at SplitX.</span>
+<span class="n">463</span>        lda Mirror_PPU_CTRL_REG1
+<span class="n">464</span>        and #%01111111          <span class="c">; disable NMI for the duration of the routine</span>
+<span class="n">465</span>        sta Mirror_PPU_CTRL_REG1
+<span class="n">466</span>        sta SplitC+1            <span class="c">; the PPU control value the split will apply</span>
+<span class="n">467</span>        and #%01111110          <span class="c">; nametable 0 for the status bar</span>
+<span class="n">468</span>        sta PPU_CTRL_REG1
+<span class="n">469</span>        lda Mirror_PPU_CTRL_REG2
+<span class="n">470</span>        and #%11100110
+<span class="n">471</span>        <span class="c">; hide sprites and background while the screen is disabled</span>
+<span class="n">472</span>        ldy DisableScreenFlag
+<span class="n">473</span>        bne :+
+<span class="n">474</span>        lda Mirror_PPU_CTRL_REG2
+<span class="n">475</span>        ora #%00011110
+<span class="n">476</span>:       sta Mirror_PPU_CTRL_REG2
+<span class="n">477</span>        and #%11100111
+<span class="n">478</span>        sta PPU_CTRL_REG2
+<span class="n">479</span>        ldx PPU_STATUS          <span class="c">; reset the PPU address latch</span>
+<span class="n">480</span>        lda #$00
+<span class="n">481</span>        jsr InitScroll
+<span class="n">482</span>        sta PPU_SPR_ADDR
+<span class="n">483</span>        lda #$02
+<span class="n">484</span>        sta SPR_DMA             <span class="c">; copy the sprite table at $0200 to the PPU</span>
+<span class="n">485</span>        ldx VRAM_Buffer_AddrCtrl <span class="c">; select this frame&#x27;s VRAM update buffer</span>
+<span class="n">486</span>        lda VRAM_AddrTable_Low,x
+<span class="n">487</span>        sta $00
+<span class="n">488</span>        lda VRAM_AddrTable_High,x
+<span class="n">489</span>        sta $01
+<span class="n">490</span>        jsr UpdateScreen        <span class="c">; write it to the PPU</span>
+<span class="n">491</span>        ldx #$00                <span class="c">; clear the buffer that was written</span>
+<span class="n">492</span>        lda VRAM_Buffer_AddrCtrl
+<span class="n">493</span>        cmp #$06
+<span class="n">494</span>        bne :+
+<span class="n">495</span>        ldx #$40                <span class="c">; second buffer</span>
+<span class="n">496</span>:       lda #$00
+<span class="n">497</span>        sta VRAM_Buffer1_Offset,x
+<span class="n">498</span>        sta VRAM_Buffer1,x
+<span class="n">499</span>        sta VRAM_Buffer_AddrCtrl
+<span class="n">500</span>        lda Mirror_PPU_CTRL_REG2
+<span class="n">501</span>        sta PPU_CTRL_REG2       <span class="c">; restore the display settings</span>
+<span class="n">502</span>        jsr SoundEngine
+<span class="n">503</span>        jsr ReadJoypads
+<span class="n">504</span>        jsr PauseRoutine
+<span class="n">505</span>        jsr UpdateTopScore
+<span class="n">506</span>        lda GamePauseStatus
+<span class="n">507</span>        lsr
+<span class="n">508</span>        <span class="c">; paused: timers and the frame counter do not advance</span>
+<span class="n">509</span>        bcs @rnd
+<span class="n">510</span>        lda TimerControl
+<span class="n">511</span>        beq @dec
+<span class="n">512</span>        dec TimerControl
+<span class="n">513</span>        bne @nodec
+<span class="n">514</span>@dec:   ldx #$14                <span class="c">; decrement the 21 frame timers</span>
+<span class="n">515</span>        dec IntervalTimerControl
+<span class="n">516</span>        bpl @lp
+<span class="n">517</span>        lda #$14
+<span class="n">518</span>        sta IntervalTimerControl
+<span class="n">519</span>        ldx #$23                <span class="c">; every 21st frame, the interval timers as well</span>
+<span class="n">520</span>@lp:    lda Timers,x
+<span class="n">521</span>        beq :+
+<span class="n">522</span>        dec Timers,x
+<span class="n">523</span>:       dex
+<span class="n">524</span>        bpl @lp
+<span class="n">525</span>@nodec: inc FrameCounter
+<span class="n">526</span>@rnd:   lda PseudoRandomBitReg  <span class="c">; advance the pseudo-random shift register</span>
+<span class="n">527</span>        eor PseudoRandomBitReg+1
+<span class="n">528</span>        and #%00000010
+<span class="n">529</span>        cmp #$02                <span class="c">; carry = the new bit</span>
+<span class="n">530</span>        ldx #$F9                <span class="c">; rotate it through all 7 bytes</span>
+<span class="n">531</span>@ror:   ror PseudoRandomBitReg+7-$100,x
+<span class="n">532</span>        inx
+<span class="n">533</span>        bne @ror
+<span class="n">534</span>        lda Sprite0HitDetectFlag
+<span class="n">535</span>        beq @nosplit            <span class="c">; no status bar: set the scroll now</span>
+<span class="n">536</span>        lda GamePauseStatus
+<span class="n">537</span>        lsr
+<span class="n">538</span>        bcs WaitSplit           <span class="c">; paused: wait for the split</span>
+<span class="n">539</span>        <span class="c">; clear the sprite table and advance the sprite shuffle</span>
+<span class="n">540</span>        jsr ClearSprites
+<span class="n">541</span>        jsr SpriteShuffler
+<span class="n">542</span>        jmp @run
+<span class="n">543</span>@nosplit:
+<span class="n">544</span>        jsr Split
+<span class="n">545</span>@run:   lda GamePauseStatus
+<span class="n">546</span>        lsr
+<span class="n">547</span>        bcs WaitSplit
+<span class="n">548</span>        jsr OperModeExecutionTree <span class="c">; the game logic for this frame</span>
+<span class="n">549</span>WaitSplit:
+<span class="n">550</span>        <span class="c">; The IRQ clears this operand once the playfield scroll is set.</span>
+<span class="n">551</span>        lda #$00
+<span class="n">552</span>        bne WaitSplit           <span class="c">; wait for the IRQ</span>
+<span class="n">553</span>        <span class="c">; Read PPU_STATUS to clear vblank before re-enabling NMI.</span>
+<span class="n">554</span>        <span class="c">; This avoids a late interrupt if the frame ran long.</span>
+<span class="n">555</span>        lda PPU_STATUS
+<span class="n">556</span>        lda SplitC+1
+<span class="n">557</span>        ora #%10000000          <span class="c">; enable NMI again</span>
+<span class="n">558</span>        sta PPU_CTRL_REG1
+<span class="n">559</span>        rti
+<span class="n">560</span>
+<span class="n">561</span>.segment &quot;STK&quot;
+<span class="n">562</span>Irq:    pha
+<span class="n">563</span>        lda $4030               <span class="c">; acknowledge the timer IRQ</span>
+<span class="n">564</span>        jsr Split               <span class="c">; apply the scroll for the playfield</span>
+<span class="n">565</span>        lda #$00
+<span class="n">566</span>        <span class="c">; Mark the split complete by patching WaitSplit&#x27;s operand.</span>
+<span class="n">567</span>        sta WaitSplit+1
+<span class="n">568</span>        pla
+<span class="n">569</span>        rti
+<span class="n">570</span>.segment &quot;NMI&quot;                  <span class="c">; Uses the spare bytes after the NMI routine.</span>
+<span class="n">571</span><span class="c">; low address bytes of the page-4 variables, in shadow order</span>
+<span class="n">572</span>P4Tab:  .byte &lt;SprObject_X_MoveForce, &lt;Player_YMF_Dummy, &lt;Player_Y_MoveForce
+<span class="n">573</span>        .byte &lt;MaximumLeftSpeed, &lt;MaximumRightSpeed, &lt;Player_CollisionBits
+<span class="n">574</span>.segment &quot;P_IRQV&quot;
+<span class="n">575</span>        .word Irq               <span class="c">; the IRQ vector at $DFFE</span>
+<span class="n">576</span><span class="c">; MoveAllSpritesOffscreen now jumps to the faster routine</span>
+<span class="n">577</span>.segment &quot;P_CLRALL&quot;
+<span class="n">578</span>        jmp ClearSprites
+<span class="n">579</span>
+<span class="n">580</span>.segment &quot;TITLE&quot;
+<span class="n">581</span>Split:  lda PPU_STATUS          <span class="c">; reset the PPU address latch</span>
+<span class="n">582</span>SplitX: lda #$00                <span class="c">; operand written by Nmi: horizontal scroll</span>
+<span class="n">583</span>        sta PPU_SCROLL_REG
+<span class="n">584</span>        lda #$00                <span class="c">; VerticalScroll is always 0</span>
+<span class="n">585</span>        sta PPU_SCROLL_REG
+<span class="n">586</span>SplitC: lda #$00                <span class="c">; operand written by Nmi: PPU control value</span>
+<span class="n">587</span>        sta PPU_CTRL_REG1
+<span class="n">588</span>        rts
+<span class="n">589</span>
+<span class="n">590</span><span class="c">; Moves all 64 sprites off screen, four per iteration: about 500 cycles, previously</span>
+<span class="n">591</span><span class="c">; about 1,000. Sprite 0 is included because the split no longer uses it.</span>
+<span class="n">592</span>ClearSprites:
+<span class="n">593</span>        lda #$F8                <span class="c">; a Y position of $F8 is below the visible picture</span>
+<span class="n">594</span>        ldx #$3C
+<span class="n">595</span>:       sta Sprite_Y_Position+$00,x
+<span class="n">596</span>        sta Sprite_Y_Position+$40,x
+<span class="n">597</span>        sta Sprite_Y_Position+$80,x
+<span class="n">598</span>        sta Sprite_Y_Position+$C0,x
+<span class="n">599</span>        dex
+<span class="n">600</span>        dex
+<span class="n">601</span>        dex
+<span class="n">602</span>        dex
+<span class="n">603</span>        bpl :-
+<span class="n">604</span>        rts</code></pre>
+<p>I optimized the 40-byte state exchange between the live and shadow characters from about 2,100 cycles down to 1,300. I saved another 500 cycles by clearing four sprites at a time. I also optimized <code>BlockBufferCollision</code> to save 30 cycles per call. The game calls it every time it needs to learn which tile is under some part of Mario or Luigi, about 18 times per frame, so that was worth another 540 cycles. Together with the status bar change, this gained back most of the additional cost of drawing and simulating the second player.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 671-724</span><span class="n">671</span>
+<span class="n">672</span><span class="c">; BlockBufferCollision returns the tile at the selected point.</span>
+<span class="n">673</span><span class="c">; Preserve the caller&#x27;s results in $02-$07. Saving about 30 cycles</span>
+<span class="n">674</span><span class="c">; per call saves roughly 540 cycles across 18 calls per frame.</span>
+<span class="n">675</span>.segment &quot;BBC&quot;
+<span class="n">676</span>        <span class="c">; save the caller&#x27;s selector: zero requests the vertical result</span>
+<span class="n">677</span>        pha
+<span class="n">678</span>        sty $04
+<span class="n">679</span>        lda BlockBuffer_X_Adder,y
+<span class="n">680</span>        clc
+<span class="n">681</span>        adc SprObject_X_Position,x
+<span class="n">682</span>        sta $05                 <span class="c">; $05 = X coordinate of the test point</span>
+<span class="n">683</span>        lda SprObject_PageLoc,x
+<span class="n">684</span>        adc #$00
+<span class="n">685</span>        lsr                     <span class="c">; carry = bit 0 of the page number</span>
+<span class="n">686</span>        lda $05
+<span class="n">687</span>        ror                     <span class="c">; the 9-bit X coordinate divided by 16</span>
+<span class="n">688</span>        lsr
+<span class="n">689</span>        lsr
+<span class="n">690</span>        <span class="c">; A = column 0-31 across the two block buffers ($0500 and $05D0)</span>
+<span class="n">691</span>        lsr
+<span class="n">692</span>        cmp #$10
+<span class="n">693</span>        bcc :+
+<span class="n">694</span>        <span class="c">; C is set, so ADC #$BF adds $C0 for the second buffer.</span>
+<span class="n">695</span>        adc #$BF
+<span class="n">696</span>:       sta $06
+<span class="n">697</span>        lda #$05
+<span class="n">698</span>        sta $07                 <span class="c">; ($06) now points to the column</span>
+<span class="n">699</span>        lda SprObject_Y_Position,x
+<span class="n">700</span>        clc
+<span class="n">701</span>        adc BlockBuffer_Y_Adder,y
+<span class="n">702</span>        <span class="c">; Y coordinate of the test point, rounded down to a tile</span>
+<span class="n">703</span>        and #%11110000
+<span class="n">704</span>        sec
+<span class="n">705</span>        <span class="c">; the block buffer starts 32 px below the top of the screen</span>
+<span class="n">706</span>        sbc #$20
+<span class="n">707</span>        sta $02
+<span class="n">708</span>        tay
+<span class="n">709</span>        lda ($06),y             <span class="c">; the tile</span>
+<span class="n">710</span>        sta $03
+<span class="n">711</span>        ldy $04
+<span class="n">712</span>        pla
+<span class="n">713</span>        bne :+
+<span class="n">714</span>        lda SprObject_Y_Position,x
+<span class="n">715</span>        <span class="c">; BIT absolute consumes the two-byte LDA as its operand.</span>
+<span class="n">716</span>        .byte $2C
+<span class="n">717</span>:       lda SprObject_X_Position,x
+<span class="n">718</span>        jmp BbcEnd
+<span class="n">719</span><span class="c">; Occupies ResidualMiscObjectCode, which is never called.</span>
+<span class="n">720</span>.segment &quot;BBCX&quot;
+<span class="n">721</span>BbcEnd: and #%00001111          <span class="c">; $04 = position within the tile</span>
+<span class="n">722</span>        sta $04
+<span class="n">723</span>        lda $03                 <span class="c">; A = the tile</span>
+<span class="n">724</span>        rts</code></pre>
+
+</section>
+
+<section id="corners">
+<h2>Maze resets, victory sequences and the title screen</h2>
+<p>If a player takes a wrong turn in one of the mazes in 4-4, 7-4 or 8-4 and the game moves the screen and the player back four pages, Luigi could wind up 1,024 pixels ahead of Mario this way. <code>ExecGameLoopback</code> now is modified to subtract four from the shadow character’s page number as well as the live character's.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 725-756</span><span class="n">725</span>
+<span class="n">726</span><span class="c">; A mistaken turn moves both screen edges and the live player back</span>
+<span class="n">727</span><span class="c">; four pages. Apply the same offset to the shadow player to keep</span>
+<span class="n">728</span><span class="c">; the distance between the brothers unchanged.</span>
+<span class="n">729</span>.segment &quot;LOOPBACK&quot;
+<span class="n">730</span>        jsr PartnerBack         <span class="c">; move the shadow player back four pages</span>
+<span class="n">731</span>        lda Player_PageLoc
+<span class="n">732</span>        sec
+<span class="n">733</span>        sbc #$04
+<span class="n">734</span>        sta Player_PageLoc
+<span class="n">735</span>        lda CurrentPageLoc
+<span class="n">736</span>        sec
+<span class="n">737</span>        sbc #$04
+<span class="n">738</span>        sta CurrentPageLoc
+<span class="n">739</span>        <span class="c">; both screen edges (KillAllEnemies reloads X afterwards)</span>
+<span class="n">740</span>        ldx #$01
+<span class="n">741</span>:       lda ScreenLeft_PageLoc,x
+<span class="n">742</span>        sec
+<span class="n">743</span>        sbc #$04
+<span class="n">744</span>        sta ScreenLeft_PageLoc,x
+<span class="n">745</span>        dex
+<span class="n">746</span>        bpl :-
+<span class="n">747</span>        nop                     <span class="c">; pads the patch to the size of the original code</span>
+<span class="n">748</span>.segment &quot;TITLE&quot;
+<span class="n">749</span>PartnerBack:
+<span class="n">750</span>        lda SHADOW+IZP+5        <span class="c">; the shadow player&#x27;s Player_PageLoc</span>
+<span class="n">751</span>        sec
+<span class="n">752</span>        sbc #$04
+<span class="n">753</span>        sta SHADOW+IZP+5
+<span class="n">754</span>        rts
+<span class="n">755</span>.assert ScreenRight_PageLoc = ScreenLeft_PageLoc + 1, error
+<span class="n">756</span></code></pre>
+<p>Once Bowser is defeated, the game walks Mario over to Toad or the princess. Luigi remained fixed, frozen, wherever he happened to be when Bowser died, sometimes even suspended in midair. I wrote a new <code>VictoryDraw</code> function to render the walk a second time, shifting the horizontal position and changing the palette so the other character appears to follow just a step behind.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 757-775</span><span class="n">757</span><span class="c">; VictoryMode advances just one player. Reuse that walk for both.</span>
+<span class="n">758</span><span class="c">; Offset the second draw and switch palettes for the partner.</span>
+<span class="n">759</span>.if DUALDRAW
+<span class="n">760</span>.segment &quot;TITLE&quot;
+<span class="n">761</span>VictoryDraw:
+<span class="n">762</span>        jsr PlayerGfxHandler    <span class="c">; draw the live player</span>
+<span class="n">763</span>        lda Player_Rel_XPos
+<span class="n">764</span>        <span class="c">; shift the relative X position for the second drawing</span>
+<span class="n">765</span>        sbc #$16
+<span class="n">766</span>        sta Player_Rel_XPos
+<span class="n">767</span>        <span class="c">; Toggle Live and swap inputs for the partner&#x27;s draw.</span>
+<span class="n">768</span>        jsr OtherLive
+<span class="n">769</span>        jsr DrawOther
+<span class="n">770</span>        <span class="c">; Restore Live and both input bytes before returning.</span>
+<span class="n">771</span>        jmp OtherLive
+<span class="n">772</span><span class="c">; AutoPlayer: the target of &quot;jmp PlayerGfxHandler&quot; becomes VictoryDraw</span>
+<span class="n">773</span>.segment &quot;P_VDRAW&quot;
+<span class="n">774</span>        .word VictoryDraw
+<span class="n">775</span>.endif</code></pre>
+<p>For completeness I've included the small Title Screen changes that avoid code I removed to save space.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 605-670</span><span class="n">605</span>
+<span class="n">606</span><span class="c">; The title screen menu, rewritten without the attract demo and without the 1P/2P</span>
+<span class="n">607</span><span class="c">; selection (co-op is always active). Start, A+Start (continue) and world select</span>
+<span class="n">608</span><span class="c">; behave exactly as the original. The space saved holds the code above.</span>
+<span class="n">609</span>.segment &quot;TITLEMENU&quot;            <span class="c">; must remain at $624B, the original entry point</span>
+<span class="n">610</span>GameMenu:
+<span class="n">611</span>        lda SavedJoypad1Bits
+<span class="n">612</span>        ora SavedJoypad2Bits    <span class="c">; either controller may be used</span>
+<span class="n">613</span>        cmp #Start_Button
+<span class="n">614</span>        beq @start
+<span class="n">615</span>        cmp #A_Button+Start_Button
+<span class="n">616</span>        beq @start
+<span class="n">617</span>        <span class="c">; world select is available once the game has been beaten</span>
+<span class="n">618</span>        ldx WorldSelectEnableFlag
+<span class="n">619</span>        beq @null
+<span class="n">620</span>        cmp #B_Button
+<span class="n">621</span>        bne @null
+<span class="n">622</span>        lda SelectTimer         <span class="c">; SelectTimer limits the repeat rate</span>
+<span class="n">623</span>        bne @null
+<span class="n">624</span>        lda #$10
+<span class="n">625</span>        sta SelectTimer
+<span class="n">626</span>        ldx WorldSelectNumber   <span class="c">; advance to the next world, modulo 8</span>
+<span class="n">627</span>        inx
+<span class="n">628</span>        txa
+<span class="n">629</span>        and #%00000111
+<span class="n">630</span>        sta WorldSelectNumber
+<span class="n">631</span>        jsr SetWorld          <span class="c">; leaves X = 0</span>
+<span class="n">632</span>:       lda WSelectBufferTemplate,x <span class="c">; queue the world number for display</span>
+<span class="n">633</span>        sta VRAM_Buffer1-1,x
+<span class="n">634</span>        inx
+<span class="n">635</span>        cpx #$06
+<span class="n">636</span>        bmi :-
+<span class="n">637</span>        ldy WorldNumber
+<span class="n">638</span>        iny
+<span class="n">639</span>        sty VRAM_Buffer1+3
+<span class="n">640</span>@null:  lda #$00
+<span class="n">641</span>        <span class="c">; clear pad 1 so the title screen ignores other input</span>
+<span class="n">642</span>        sta SavedJoypad1Bits
+<span class="n">643</span>        jmp GameCoreRoutine
+<span class="n">644</span><span class="c">; A was also held: continue in the last world reached</span>
+<span class="n">645</span>@start: asl
+<span class="n">646</span>        bcc :+
+<span class="n">647</span>        lda ContinueWorld
+<span class="n">648</span>        jsr SetWorld
+<span class="n">649</span>:       jsr LoadAreaPointer
+<span class="n">650</span>        inc Hidden1UpFlag
+<span class="n">651</span>        inc FetchNewGameTimerFlag
+<span class="n">652</span>        inc OperMode            <span class="c">; leave the title screen and start the game</span>
+<span class="n">653</span>        lda WorldSelectEnableFlag
+<span class="n">654</span>        <span class="c">; the second quest applies if the game has been beaten</span>
+<span class="n">655</span>        sta PrimaryHardMode
+<span class="n">656</span>        lda #$00
+<span class="n">657</span>        sta OperMode_Task
+<span class="n">658</span>        ldx #$17                <span class="c">; clear the score and coin display</span>
+<span class="n">659</span>:       sta ScoreAndCoinDisplay,x
+<span class="n">660</span>        dex
+<span class="n">661</span>        bpl :-
+<span class="n">662</span>        rts
+<span class="n">663</span>SetWorld:
+<span class="n">664</span>        sta WorldNumber
+<span class="n">665</span>        ldx #$00
+<span class="n">666</span>        stx AreaNumber
+<span class="n">667</span>        rts
+<span class="n">668</span><span class="c">; DrawMushroomIcon: there is no 1P/2P selection, so no cursor is drawn</span>
+<span class="n">669</span>.segment &quot;P_MUSH&quot;
+<span class="n">670</span>        .word SwapPads_rts</code></pre>
+<p>These are the two call sites for <code>ScrollCheck</code> and <code>PlayerAttr</code>. Each replaces a three-byte load with a three-byte subroutine call.</p>
+<pre class="asm"><code><span class="f">src/coop.s, lines 71-80</span><span class="n">71</span><span class="c">; ScrollHandler expects the lock value in A and its zero test in Z.</span>
+<span class="n">72</span><span class="c">; Substitute a three-byte JSR for LDA ScrollLock.</span>
+<span class="n">73</span>.segment &quot;P_SCROLL&quot;
+<span class="n">74</span>        jsr ScrollCheck
+<span class="n">75</span>
+<span class="n">76</span><span class="c">; Fetch the original sprite attributes and apply the live player&#x27;s</span>
+<span class="n">77</span><span class="c">; palette bit before returning to RenderPlayerSub.</span>
+<span class="n">78</span>.segment &quot;P_ATTR&quot;
+<span class="n">79</span>        jsr PlayerAttr
+<span class="n">80</span></code></pre>
+</section>
+
+<section id="ace">
+<h2>Executing 6502 instructions with a controller</h2>
+<p>In Mesen I could install the whole patch at the title screen with a Lua script. For the version I wanted to play with my brother, I’d given myself the additional restriction that the only things I could change were the buttons on the two controllers.</p><p>The Disk System version of Super Mario Bros. can be persuaded to execute the two bytes where it keeps the controller inputs. threecreepio wrote <a href="https://github.com/threecreepio/smb1j-ace-tc">smb1j-ace-tc</a> to make use of this glitch. To get the game into the requisite state I used the published tool-assisted run by threecreepio, OnehundredthCoin, HappyLee, Simplistic6502 and Kosmic.</p>
+<p>Two bytes are particularly important. The game sets <code>$07FC</code> to 1 when you beat it. The published run takes a shortcut through the glitch worlds to set this flag. On a second trip through those worlds the game writes <code>$08</code> over the <code>$A5</code> at <code>$9C9D</code>. The second write occurs at frame 19,343, a little over five minutes into the recording.</p><p>That second byte is an opcode in the power-up routine. What used to be an <code>LDA</code> is now a <code>PHP</code>, which pushes the processor status onto the stack. Nothing removes the extra byte. The next time a mushroom moves, the return instruction reads the wrong address from the stack and execution eventually reaches the two bytes that hold the controller inputs.</p>
+<figure class="diagram" id="fig-pads">
+  <div id="pad-demo" class="pads" role="img" aria-label="Two controllers. Each button is one bit, so the eight buttons of pad 1 form an opcode byte and the eight of pad 2 its operand."></div>
+  <div class="ctl" id="pad-ctl"></div>
+<figcaption>Select an instruction to see which buttons encode it. Controller 1 supplies the opcode and controller 2 supplies the low byte of the address.</figcaption>
+</figure>
+<p>For the moment I can execute one instruction per frame. The byte following the two controller variables happens to be zero, so the instructions shown here can address the first 256 bytes of memory, or zero page.</p><p>To write an arbitrary byte within those restrictions requires some care. Starting with zero, I read the desired value from left to right in binary. An <code>ASL</code> makes room for the next bit. If that bit is a 1, an <code>INC</code> sets it. For example, to write 5, or 101 in binary, the successive values are 1, 2, 4 and 5.</p>
+<figure class="diagram" id="fig-bits">
+  <div id="bit-demo" role="img" aria-label="Interactive: a byte is built bit by bit with INC and ASL instructions, one per frame"></div>
+  <div class="ctl"><label>byte to build <select id="bit-sel"></select></label><button type="button" id="bit-play">Play</button><span id="bit-info" class="mut"></span></div>
+<figcaption>Select a byte of the trampoline to see how the controller inputs build it. Each row takes one frame.</figcaption>
+</figure>
+<p>During the recording, the zero page is still very much in use by Super Mario Bros. threecreepio’s inputs clear seven locations and disable two enemies that would otherwise keep changing memory. Even the instructions to do that assume you’ve left the game in a particular state.</p>
+<p>After 225 frames, threecreepio’s 20-byte program, or trampoline, is in memory at <code>$005B</code>. The last controller instruction is <code>JSR $005B</code>.</p><p>The trampoline asks the BIOS to wait for the next frame and read the controllers. It copies the first controller byte to <code>$0301</code>, the next to <code>$0302</code>, and so on. Now I can supply a complete byte every frame. When the index wraps around, the trampoline jumps to <code>$0301</code>.</p>
+<pre class="asm" data-label="Current"><code><span class="c">; threecreepio's trampoline, 20 bytes at $5B (smb1j-ace-tc main.s)</span>
+loop: jsr FDSBIOS_VINTWAIT   <span class="c">; BIOS: wait for the next frame</span>
+      jsr FDSBIOS_READPADS   <span class="c">; BIOS: read both pads into $F5/$F6</span>
+      ldx TRAMP_INDEX        <span class="c">; $75, starts at 0</span>
+      lda READPADS_CTL1
+      sta EXEC_LOCATION,x    <span class="c">; $0301 + index</span>
+      inc TRAMP_INDEX
+      bne loop               <span class="c">; 256 times, until the index wraps</span>
+      jmp EXEC_LOCATION</code></pre>
+
+</section>
+
+<section id="loader">
+<h2>The second stage</h2>
+<p>The loader I wrote occupies 82 of the 255 bytes reserved for the second stage at <code>$0301</code>. Once the trampoline transfers control to it, I can use both controllers for data, doubling the transfer rate to two bytes per frame. <code>getbyte</code> returns the byte from controller 1 and saves the byte from controller 2 for the next call.</p><p>Each record gives the low and high bytes of the destination address, a one-byte count and the data to copy. A zero high byte ends the transfer. The count is decremented after each write, so a count of zero copies 256 bytes.</p>
+<pre class="asm"><code><span class="f">src/loader.s, lines 1-75</span><span class="n">1</span><span class="c">; Install the co-op patch and restart through the BIOS reset vector.</span>
+<span class="n">2</span><span class="c">; Entry at $0301. Control never returns to the trampoline.</span>
+<span class="n">3</span><span class="c">;</span>
+<span class="n">4</span><span class="c">; The trampoline reads controller 1 once per frame and jumps here.</span>
+<span class="n">5</span><span class="c">; See https://github.com/threecreepio/smb1j-ace-tc</span>
+<span class="n">6</span><span class="c">; Read two bytes per frame, controller 1 first. A record can start</span>
+<span class="n">7</span><span class="c">; on either controller. Its layout is</span>
+<span class="n">8</span><span class="c">;     address low, address high, count, data (count 0 means 256 bytes)</span>
+<span class="n">9</span><span class="c">; A zero high byte ends the stream before the count is read.</span>
+<span class="n">10</span><span class="c">;</span>
+<span class="n">11</span><span class="c">; Build: ca65 src/loader.s -o build/loader.o</span>
+<span class="n">12</span><span class="c">;        ld65 -C src/loader.cfg build/loader.o -o dist/loader.bin</span>
+<span class="n">13</span>
+<span class="n">14</span>FDSBIOS_VINTWAIT   = $E1B2      <span class="c">; BIOS: wait for the next NMI</span>
+<span class="n">15</span>FDSBIOS_READPADS   = $E9EB      <span class="c">; BIOS: read both pads into $F5 and $F6</span>
+<span class="n">16</span>READPADS_CTL1      = $F5
+<span class="n">17</span>READPADS_CTL2      = $F6
+<span class="n">18</span>PPU_CTRL_REG2      = $2001
+<span class="n">19</span>SND_MASTERCTRL_REG = $4015
+<span class="n">20</span>
+<span class="n">21</span>PTR   = $10          <span class="c">; destination pointer</span>
+<span class="n">22</span>LEFT  = $12          <span class="c">; bytes remaining in the current record</span>
+<span class="n">23</span><span class="c">; PHASE = 1 means controller 2 is buffered for the next call.</span>
+<span class="n">24</span>PHASE = $13
+<span class="n">25</span>
+<span class="n">26</span>.segment &quot;STAGE2&quot;
+<span class="n">27</span>  <span class="c">; Discard the old stack. The first record fills $0160-$01DF,</span>
+<span class="n">28</span>  <span class="c">; leaving $01E0-$01FF for return addresses and saved registers.</span>
+<span class="n">29</span>  ldx #$ff
+<span class="n">30</span>  txs
+<span class="n">31</span>  lda #0
+<span class="n">32</span>  sta PPU_CTRL_REG2  <span class="c">; display off while the stream is read</span>
+<span class="n">33</span>  sta SND_MASTERCTRL_REG        <span class="c">; sound off</span>
+<span class="n">34</span>  sta PHASE
+<span class="n">35</span>record:
+<span class="n">36</span>  jsr getbyte                   <span class="c">; record header: address low byte</span>
+<span class="n">37</span>  sta PTR
+<span class="n">38</span>  jsr getbyte                   <span class="c">; address high byte</span>
+<span class="n">39</span>  sta PTR+1
+<span class="n">40</span>  beq done                      <span class="c">; a zero high byte ends the stream</span>
+<span class="n">41</span>  jsr getbyte                   <span class="c">; number of data bytes</span>
+<span class="n">42</span>  sta LEFT
+<span class="n">43</span>: jsr getbyte
+<span class="n">44</span>  ldy #0
+<span class="n">45</span>  sta (PTR),y                   <span class="c">; store one data byte</span>
+<span class="n">46</span>  inc PTR                       <span class="c">; advance the 16-bit pointer</span>
+<span class="n">47</span>  bne :+
+<span class="n">48</span>  inc PTR+1
+<span class="n">49</span>: dec LEFT
+<span class="n">50</span>  bne :--
+<span class="n">51</span>  beq record                    <span class="c">; LEFT reached zero, so BEQ always branches.</span>
+<span class="n">52</span>
+<span class="n">53</span>done:
+<span class="n">54</span>  <span class="c">; Restore the original zero-page LDA in PowerUpObjHandler.</span>
+<span class="n">55</span>  lda #$a5
+<span class="n">56</span>  sta $9c9d
+<span class="n">57</span>  <span class="c">; Clear the completion flag set during the trigger setup.</span>
+<span class="n">58</span>  <span class="c">; Leaving it set starts the game on the second quest.</span>
+<span class="n">59</span>  lda #0
+<span class="n">60</span>  sta $07fc
+<span class="n">61</span>  <span class="c">; Enter the BIOS reset handler. The warm-start flag preserves the</span>
+<span class="n">62</span>  <span class="c">; patched program by skipping the disk load.</span>
+<span class="n">63</span>  jmp ($fffc)
+<span class="n">64</span>
+<span class="n">65</span>getbyte:
+<span class="n">66</span>  lda PHASE
+<span class="n">67</span>  eor #1                        <span class="c">; alternate between pad 1 and pad 2</span>
+<span class="n">68</span>  sta PHASE
+<span class="n">69</span>  beq :+                        <span class="c">; Reuse controller 2 from the last BIOS read.</span>
+<span class="n">70</span>  jsr FDSBIOS_VINTWAIT          <span class="c">; Fetch the next pair and return controller 1 first.</span>
+<span class="n">71</span>  jsr FDSBIOS_READPADS
+<span class="n">72</span>  lda READPADS_CTL1
+<span class="n">73</span>  rts
+<span class="n">74</span>: lda READPADS_CTL2
+<span class="n">75</span>  rts</code></pre>
+<p>The very first record writes 128 bytes to <code>$0160–$01DF</code>, in the middle of the 6502 stack page. Every <code>JSR</code> in the loader also writes to that page. I wanted to avoid a return address overwriting a routine I had just installed.</p><p>Since the trampoline was a #[noreturn] style function I was never going to return to, I could discard the old stack. The first two instructions set the stack pointer to <code>$FF</code>, leaving 32 bytes above the patch. The loader then turns off the display and sound for the 539 frames, equivalent to the nine seconds, it takes to input the entire patch with two controllers.</p>
+<figure class="diagram" id="fig-stream">
+  <canvas id="cv-stream" width="760" height="220" role="img" aria-label="Animation of the patch stream: two bytes per frame arrive from the pads, are read as address, length and data, and land in the game's memory"></canvas>
+  <div class="ctl"><button type="button" id="st-play">Pause</button></div>
+<figcaption>The first record begins with <code>60 01 80</code>. In little-endian order the first two bytes give the destination <code>$0160</code>. The third specifies a transfer of 128 bytes.</figcaption>
+</figure>
+<p>The game remembered that I’d already beaten it and started me on the second quest. I had to replace the difficulty byte back to the starting difficulty.</p>
+<p>With both bytes restored I could jump through the reset vector. The BIOS sees its warm-start flag and leaves the 32 KB of program RAM alone. The game clears the first part of the stack page, conveniently stopping one byte short of <code>$0160</code>. That takes care of all 29 places I’d written to.</p><p>When the title screen comes back it's time to press Start and play.</p>
+<figure class="splash" id="fig-ace-video">
+  <video src="ace.mp4" width="640" height="480" controls muted loop playsinline preload="metadata" aria-label="BizHawk recording: Mario in world 3-1, the game freezes as the controller bytes run, the screen goes black for nine seconds, the title screen returns, and world 1-1 starts with Mario and Luigi"></video>
+<figcaption>The recording starts in 3-1 in BizHawk. Controller inputs build the trampoline and supply the loader. The nine seconds of black screen are the patch transfer. After the restart, both players appear in 1-1.</figcaption>
+</figure>
+<figure class="diagram" id="fig-timeline">
+  <div id="tl" class="timeline" role="img" aria-label="Timeline of the whole movie from power on to the princess, with the frame number of each step"></div>
+<figcaption>Select a segment to see its frame range and duration within the 122,830-frame recording.</figcaption>
+</figure>
+</section>
+
+
+
+
+
+<section id="source">
+<h2>The whole source</h2>
+<p>I’ve grouped the instructions and data from <code>src/coop.s</code> and <code>src/loader.s</code> by topic. The comments and line numbers refer to the listings in this article. The <a href="https://github.com/wolf3d59/mario2p">repository</a> contains the original ca65 source, the input file generator and the emulator scripts.</p>
+<p>I based the patch on doppelganger’s disassembly of Super Mario Bros. The trigger, trampoline and tools I used to load the patch through the controller ports are threecreepio’s work.</p>
+</section>
+
+<div class="refs"><b>Technical references</b><ul><li>mario2p source · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/coop.s">coop.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/loader.s">loader.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/docs/testing.md">Mesen test notes</a></li><li>doppelganger’s <a href="https://gist.github.com/1wErt3r/4048722">Super Mario Bros. disassembly</a> · PlayerEnemyCollision, PlayerHammerCollision and ProcFireball_Bubble</li><li>NESdev · <a href="https://www.nesdev.org/wiki/FDS_BIOS">FDS BIOS</a> and <a href="https://www.nesdev.org/wiki/Programming_the_FDS">Programming the FDS</a></li></ul></div></main>
+<script>
+
+
+// ---------- shared helpers ----------
+const $ = id => document.getElementById(id);
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function colors() { return { bg: css('--bg'), text: css('--text'), muted: css('--muted'), rule: css('--rule'), card: css('--card'),
+  mario: css('--mario'), luigi: css('--luigi'), enemy: css('--enemy'), gold: '#e0b94a' }; }
+// run draw(t, dt) while the element is on screen and playing; returns {playing, toggle}
+function loop(el, draw, btn) {
+  const s = { playing: !RM, t: 0, last: 0, vis: false };
+  const tick = now => { if (s.playing && s.vis) { const dt = Math.min(0.1, (now - s.last) / 1000 || 0); s.t += dt; draw(s.t, dt); } s.last = now; requestAnimationFrame(tick); };
+  new IntersectionObserver(e => { s.vis = e[0].isIntersecting; if (s.vis) draw(s.t, 0); }).observe(el);
+  if (btn) { btn.textContent = s.playing ? 'Pause' : 'Play'; btn.onclick = () => { s.playing = !s.playing; btn.textContent = s.playing ? 'Pause' : 'Play'; }; }
+  requestAnimationFrame(tick); draw(0, 0);
+  s.redraw = () => draw(s.t, 0);
+  return s;
+}
+function ctx2d(cv) { const c = cv.getContext('2d'); c.font = '13px ui-sans-serif, system-ui, sans-serif'; c.textBaseline = 'middle'; return c; }
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+
+// ---------- one frame: pass 1, exchange, pass 2, engine ----------
+(function () {
+  const cv = $('cv-twopass'); if (!cv) return; const c = ctx2d(cv);
+  const VARS = ['Player_X_Position', 'Player_Y_Position', 'Player_X_Speed', 'Player_Y_Speed', 'Player_State', 'PlayerAnimTimer', 'PlayerSize', 'PlayerStatus (power-up)'];
+  let frame = 0, phase = 0, ph = 0;            // ph: 0..1 progress inside the phase
+  const clone = $('tp-clone');
+  function draw(t, dt) {
+    const K = colors(), W = 760, H = 330; c.clearRect(0, 0, W, H);
+    ph += dt / 1.3; if (ph >= 1) { ph = 0; phase++; if (phase > 3) { phase = 0; frame++; } }
+    const cl = clone.checked, names = cl ? ['Pass 1', 'Clone', '(no pass 2)', 'GameEngine'] : ['Pass 1', 'Exchange', 'Pass 2', 'GameEngine'];
+    const startLive = cl ? 0 : frame % 2;      // who is live when the frame starts
+    const swapped = !cl && (phase > 1 || (phase === 1 && ph > 0.5));
+    const live = swapped ? 1 - startLive : startLive;
+    for (let i = 0; i < 4; i++) {
+      const x = 20 + i * 182, on = i === phase;
+      c.fillStyle = on ? K.text : K.bg; rr(c, x, 14, 174, 30, 6); c.fill();
+      c.fillStyle = on ? K.bg : K.muted; c.textAlign = 'center'; c.fillText(names[i], x + 87, 29);
+    }
+    const who = ['Mario', 'Luigi'], col = [K.mario, K.luigi];
+    c.textAlign = 'left'; c.fillStyle = K.muted;
+    c.fillText('the addresses the game reads (live)', 150, 66); c.fillText('shadow, $013B-$0162', 480, 66);
+    const slide = phase === 1 ? Math.min(1, ph * 1.6) : (phase > 1 ? 1 : 0);
+    VARS.forEach((v, i) => {
+      const y = 80 + i * 27, special = i >= 6;
+      c.fillStyle = K.muted; c.textAlign = 'right'; c.font = '12px ui-monospace, monospace'; c.fillText(v, 140, y + 11);
+      const lx = 150, sx = 480, w = 240;
+      let lo = startLive, so = 1 - startLive, lxx = lx, sxx = sx;
+      if (!cl) { const e = slide < 1 ? slide : 1; lxx = lx + (sx - lx) * e; sxx = sx - (sx - lx) * e; }
+      c.fillStyle = col[lo]; rr(c, lxx, y, w, 22, 4); c.fill();
+      if (cl) {                                 // clone: shadow becomes a copy of live, except size and power-up
+        c.fillStyle = col[so]; rr(c, sx, y, w, 22, 4); c.fill();
+        if (!special && slide > 0) { c.globalAlpha = slide; c.fillStyle = col[lo]; rr(c, sx, y, w, 22, 4); c.fill(); c.globalAlpha = 1; }
+      } else { c.fillStyle = col[so]; rr(c, sxx, y, w, 22, 4); c.fill(); }
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = '12px ui-sans-serif, system-ui, sans-serif';
+      c.fillText(who[lo], lxx + w / 2, y + 11);
+      c.fillText(cl && !special && slide > 0.5 ? 'copy of ' + who[lo] : who[so], (cl ? sx : sxx) + w / 2, y + 11);
+    });
+    c.font = '13px ui-sans-serif, system-ui, sans-serif'; c.textAlign = 'left'; c.fillStyle = K.text;
+    const msg = cl ? ['The live player runs the scripted move.', 'Live is copied over the shadow. Size and power-up are left alone.', 'Nobody is swapped, so both arrive in the same place.', 'The engine runs for the live player.']
+      : [who[startLive] + ' runs: his controller, physics, collisions with the level.', 'Forty bytes change places, and so do the two controllers.', who[1 - startLive] + ' runs.', 'Enemies and items meet ' + who[1 - startLive] + ' this frame, ' + who[startLive] + ' the next.'];
+    c.fillText('Frame ' + (frame + 1) + ': ' + msg[phase], 20, 310);
+  }
+  const s = loop(cv, draw, $('tp-play'));
+  $('tp-step').onclick = () => { s.playing = false; $('tp-play').textContent = 'Play'; ph = 0.999; draw(s.t, 0.002); ph = 0.6; draw(s.t, 0); };
+  clone.onchange = () => { phase = 0; ph = 0; s.redraw(); };
+})();
+
+// ---------- frame strips ----------
+function strip(el, rows) {
+  el.textContent = '';
+  rows.forEach(r => r.forEach((cell, i) => { const d = document.createElement('div'); if (i === 0) d.className = 'h'; else if (cell[1]) d.className = cell[1]; d.textContent = i === 0 ? cell : cell[0]; el.appendChild(d); }));
+}
+(function () {
+  const el = $('parity-strip'), fix = $('par-fix'); if (!el) return;
+  function draw() {
+    const f = [...Array(8).keys()];
+    strip(el, [
+      ['frame', ...f.map(i => [i + 1, ''])],
+      ['FrameCounter bit 0', ...f.map(i => [1-i%2,'off'])],
+      ['live in the engine', ...f.map(i => i % 2 ? ['Luigi','l'] : ['Mario','m'])],
+      ['enemy check runs', ...f.map(i => (fix.checked || i % 2) ? ['yes','on'] : ['skipped','bad'])],
+      ['enemy or item', ...f.map(i => (fix.checked || i % 2) ? (i % 2 ? ['Luigi','l'] : ['Mario','m']) : ['—','off'])],
+      ['hammer check', ...f.map(i => (fix.checked || !(i % 2)) ? (i % 2 ? ['Luigi','l'] : ['Mario','m']) : ['—','off'])],
+    ]);
+  }
+  fix.onchange = draw; draw();
+})();
+(function () {
+  const el = $('prev-strip'), fix = $('prev-fix'); if (!el) return;
+  function draw() {
+    const f = [...Array(8).keys()], held = i => i >= 0 && i <= 5;
+    // Show the most recent sample available from the preceding pass 2.
+    const saved = i => fix.checked ? held(i - 1) : held(i - 1 - i % 2);
+    strip(el, [
+      ['frame', ...f.map(i => [i + 1, ''])],
+      ['A on his pad', ...f.map(i => held(i) ? ['held', 'on'] : ['', 'off'])],
+      ['he runs in', ...f.map(i => i % 2 ? ['pass 2', ''] : ['pass 1', ''])],
+      ['remembered A', ...f.map(i => i === 0 ? ['', 'off'] : saved(i) ? ['held', 'on'] : held(i - 1) ? ['lost', 'bad'] : ['', 'off'])],
+      ['the game sees', ...f.map(i => !held(i) ? ['', 'off'] : (i === 0) ? ['new press', 'on'] : saved(i) ? ['still held', ''] : ['new press', 'bad'])],
+    ]);
+  }
+  fix.onchange = draw; draw();
+})();
+
+// ---------- camera ----------
+(function () {
+  const cv = $('cv-scroll'); if (!cv) return; const c = ctx2d(cv), m = $('sc-m'), l = $('sc-l');
+  function draw() {
+    const K = colors(), W = 760, H = 200, S = 0.9; c.clearRect(0, 0, W, H);
+    const mx = +m.value, lx = +l.value, lead = Math.max(mx, lx), foll = Math.min(mx, lx);
+    const want = Math.max(0, lead - 112), limit = Math.max(0, foll - 24), cam = Math.min(want, limit), locked = want > limit;
+    const X = x => 20 + x * S;
+    c.fillStyle = K.rule; c.fillRect(X(0), 120, 800 * S, 6);                      // the ground of the level
+    for (let x = 0; x <= 800; x += 64) { c.fillStyle = K.muted; c.fillRect(X(x), 126, 1, 6); }
+    c.strokeStyle = locked ? K.mario : K.text; c.lineWidth = 2; c.strokeRect(X(cam), 40, 256 * S, 92);
+    c.fillStyle = locked ? K.mario : K.muted; c.globalAlpha = .15; c.fillRect(X(cam), 40, 24 * S, 92); c.globalAlpha = 1;
+    c.fillStyle = K.muted; c.textAlign = 'left'; c.fillText('the screen, 256 px wide', X(cam), 26);
+    c.fillStyle = K.mario; c.fillRect(X(Math.max(mx, cam)) - 7, 94, 14, 26); c.fillStyle = K.luigi; c.fillRect(X(Math.max(lx, cam)) - 7, 88, 14, 32);
+    c.fillStyle = K.text; c.textAlign = 'center'; c.fillText('M', X(Math.max(mx, cam)), 84); c.fillText('L', X(Math.max(lx, cam)), 78);
+    c.textAlign = 'left'; c.fillStyle = locked ? K.mario : K.text;
+    c.fillText(locked ? 'Scroll locked: ' + (mx > lx ? 'Luigi' : 'Mario') + ' is 24 px from the left edge.' : 'The camera follows ' + (mx >= lx ? 'Mario' : 'Luigi') + '.', 20, 170);
+  }
+  m.oninput = l.oninput = draw; draw(); new IntersectionObserver(draw).observe(cv);
+})();
+
+// ---------- lift ----------
+(function () {
+  const cv = $('cv-lift'); if (!cv) return; const c = ctx2d(cv), sinkEl = $('lf-sink');
+  let lift = 20, feet = 20, on = true, fr = 0, acc = 0, vy = 0, note = '';
+  function step() {
+    const sink = +sinkEl.value; fr++;
+    const stale = fr % 2 === 1;                       // on alternate checks his position is one lift step old
+    if (on) {
+      const gap = lift - feet;                        // > 0: feet above the lift
+      if (gap > 0 && stale) { on = false; vy = 0; note = 'Check missed: he is ' + gap + ' px above the lift, so he is falling.'; }
+      else { feet = lift + sink; note = sink ? 'Snapped onto the lift, then ' + sink + ' px into it.' : 'Snapped onto the lift.'; }
+    } else { vy += 1; feet += vy; }
+    lift += 1 + (fr % 3 === 0 ? 1 : 0);               // the lift moves 1 or 2 px
+    if (lift > 150 || feet > 190) { lift = 20; feet = 20; on = true; note = ''; }
+  }
+  function draw(t, dt) {
+    acc += dt; while (acc > 0.45) { acc -= 0.45; step(); }
+    const K = colors(), W = 760, H = 230; c.clearRect(0, 0, W, H);
+    const Y = y => 20 + y, x0 = 250;
+    c.fillStyle = K.enemy; c.fillRect(x0, Y(lift), 260, 12);
+    c.fillStyle = K.luigi; c.fillRect(x0 + 105, Y(feet) - 54, 50, 54);
+    c.strokeStyle = K.text; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x0 - 30, Y(lift)); c.lineTo(x0 + 290, Y(lift)); c.stroke(); c.setLineDash([]);
+    c.fillStyle = K.muted; c.textAlign = 'right'; c.fillText('top of the lift', x0 - 36, Y(lift));
+    c.textAlign = 'left'; c.fillStyle = on ? K.text : K.mario; c.fillText(note, 20, 214);
+    $('lf-sinkv').textContent = sinkEl.value;
+  }
+  loop(cv, draw, $('lf-play'));
+})();
+
+// ---------- sprite slots ----------
+(function () {
+  const g = $('oam-grid'); if (!g) return; const dual = $('oam-dual'), lab = $('oam-phase');
+  const cells = []; for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.textContent = (i * 4).toString(16).toUpperCase().padStart(2, '0'); g.appendChild(d); cells.push(d); }
+  const CFG = { 0: { ofs: [0x04, 0x30, 0x48, 0x60, 0x78, 0x90], preset: 0x28, amt: [0x58, 0x48, 0x38] },
+                1: { ofs: [0x04, 0x48, 0x60, 0x80, 0x98, 0xB0], preset: 0x48, amt: [0x38, 0x48, 0x38] } };
+  let ofs, ph, mode = -1, playing = !RM;
+  function reset() { mode = dual.checked ? 1 : 0; ofs = CFG[mode].ofs.slice(); ph = 0; paint(); }
+  function shuffle() {                                  // the game's SpriteShuffler
+    const k = CFG[mode];
+    ofs = ofs.map(o => { if (o < k.preset) return o; o += k.amt[ph]; if (o > 255) o = (o & 255) + k.preset; return o; });
+    ph = (ph + 1) % 3; paint();
+  }
+  function paint() {
+    cells.forEach(d => d.className = ''); cells[0].className = 's0';
+    const put = (o, n, cls) => { for (let i = 0; i < n; i++) { const s = (o >> 2) + i; if (s < 64) cells[s].className = cls; } };
+    put(ofs[0], 8, 'p1'); if (mode) put(0x28, 8, 'p2');
+    for (let e = 0; e < 5; e++) put(ofs[e + 1], 6, 'e' + e);
+    const k = CFG[mode]; lab.textContent = 'next step adds $' + k.amt[ph].toString(16).toUpperCase() + ' (pool starts at $' + k.preset.toString(16).toUpperCase() + ')';
+  }
+  dual.onchange = reset; reset();
+  $('oam-play').textContent = playing ? 'Pause' : 'Play';
+  $('oam-play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; };
+  let vis = false; new IntersectionObserver(e => vis = e[0].isIntersecting).observe(g);
+  setInterval(() => { if (playing && vis) shuffle(); }, 900);
+})();
+
+// ---------- frame budget ----------
+(function () {
+  const cv = $('cv-budget'); if (!cv) return; const c = ctx2d(cv);
+  const LIM = 29780, rows = [
+    ['Original', [['game', 26300, 'muted'], ['waiting for the status bar', 1600, 'gold']]],
+    ['Co-op, first build', [['game', 26300, 'muted'], ['second player', 5000, 'luigi'], ['waiting', 1600, 'gold']]],
+    ['Co-op, now', [['game, with faster tile lookups and sprite clearing', 25300, 'muted'], ['second player', 4200, 'luigi']]]];
+  function draw() {
+    const K = colors(), W = 760; c.clearRect(0, 0, W, 210); const X = v => 150 + v / 34000 * 500;
+    rows.forEach((r, i) => {
+      const y = 30 + i * 52; c.fillStyle = K.text; c.textAlign = 'right'; c.fillText(r[0], 140, y + 14);
+      let v = 0; r[1].forEach(seg => { c.fillStyle = K[seg[2]]; c.fillRect(X(v), y, X(v + seg[1]) - X(v) - 1, 28); v += seg[1]; });
+      c.fillStyle = v > LIM ? K.mario : K.text; c.textAlign = 'left'; c.fillText(v.toLocaleString() + (v > LIM ? ': too slow' : ''), X(v) + 6, y + 14);
+    });
+    c.strokeStyle = K.mario; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(X(LIM), 14); c.lineTo(X(LIM), 176); c.stroke(); c.setLineDash([]);
+    c.fillStyle = K.mario; c.textAlign = 'center'; c.fillText('29,780 cycles: one frame', X(LIM), 192);
+  }
+  draw(); new IntersectionObserver(draw).observe(cv);
+})();
+
+// ---------- the split ----------
+(function () {
+  const cv = $('cv-split'); if (!cv) return; const c = ctx2d(cv), irq = $('sp-irq');
+  function draw(t) {
+    const K = colors(), W = 760, H = 250; c.clearRect(0, 0, W, H);
+    const line = (t * 50) % 262, sx = 30, sy = 20, sc = 0.8, bar = 32;        // 262 lines a frame; 0-239 visible
+    c.fillStyle = '#5c94fc'; c.fillRect(sx, sy, 256 * sc, 240 * sc); c.fillStyle = '#000'; c.fillRect(sx, sy, 256 * sc, bar * sc);
+    c.fillStyle = '#c84c0c'; c.fillRect(sx, sy + 208 * sc, 256 * sc, 32 * sc);
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = '10px ui-monospace, monospace'; c.fillText('MARIO   x02   WORLD 1-1', sx + 6, sy + 13); c.font = '13px ui-sans-serif, system-ui, sans-serif';
+    if (line < 240) { c.fillStyle = K.bg; c.globalAlpha = .75; c.fillRect(sx, sy + line * sc, 256 * sc, (240 - line) * sc); c.globalAlpha = 1; c.fillStyle = '#fff'; c.fillRect(sx, sy + line * sc, 256 * sc, 2); }
+    // CPU column, same vertical scale
+    const cx = 290, cw = 200, Y = l => sy + l * sc;
+    const blocks = irq.checked
+      ? [[0, 6, 'sprites, sound, pads', 'muted'], [6, 176, 'game logic, both players', 'luigi'], [176, 240, 'idle until the next frame', 'bg']]
+      : [[0, 6, 'sprites, sound, pads', 'muted'], [6, bar, 'spinning: wait for sprite 0', 'gold'], [bar, 202, 'game logic', 'luigi'], [202, 240, 'idle', 'bg']];
+    blocks.forEach(b => { c.fillStyle = K[b[3]]; c.fillRect(cx, Y(b[0]), cw, (b[1] - b[0]) * sc - 1); c.fillStyle = b[3] === 'bg' ? K.muted : (b[3] === 'gold' ? '#1d1f22' : '#fff');
+      if (b[1] - b[0] > 14) { c.textAlign = 'center'; c.fillText(b[2], cx + cw / 2, Y((b[0] + b[1]) / 2)); } });
+    if (irq.checked) { c.fillStyle = K.mario; c.fillRect(cx, Y(bar) - 2, cw, 4); c.textAlign = 'left'; c.fillText('timer interrupt: set the scroll, 60 cycles', cx + cw + 10, Y(bar)); }
+    else { c.fillStyle = K.text; c.textAlign = 'left'; c.fillText('sprite 0 is drawn here: set the scroll', cx + cw + 10, Y(bar)); }
+    c.fillStyle = K.muted; c.textAlign = 'left'; c.fillText('what the CPU is doing', cx, 10); c.fillText('the picture', sx, 10);
+    if (line < 240) { c.strokeStyle = K.text; c.beginPath(); c.moveTo(cx - 14, Y(line)); c.lineTo(cx + cw + 4, Y(line)); c.stroke(); }
+    c.fillStyle = K.text; c.fillText(irq.checked ? 'The game logic starts about 1,600 cycles sooner.' : 'About 1,600 cycles pass before the game logic can start.', cx, 232);
+  }
+  loop(cv, draw, $('sp-play')); irq.onchange = () => draw(0);
+})();
+
+// ---------- controllers as bytes ----------
+const BTN = ['A', 'B', 'Sel', 'Sta', 'U', 'D', 'L', 'R'];           // bit 7 .. bit 0
+function padHtml(n, v, label) {
+  return '<div class="pad p' + n + '"><div class="t"><span>pad ' + n + ': ' + label + '</span><span>$' + v.toString(16).toUpperCase().padStart(2, '0') + '</span></div><div class="bits">' +
+    BTN.map((b, i) => '<span class="' + ((v >> (7 - i)) & 1 ? 'on' : '') + '">' + b + '</span>').join('') + '</div></div>';
+}
+(function () {
+  const el = $('pad-demo'), ctl = $('pad-ctl'); if (!el) return;
+  const OPS = [['INC $5B', 0xEE, 0x5B, 'add 1 to the byte at $005B'], ['ASL $5B', 0x0E, 0x5B, 'shift the byte at $005B left one bit'], ['RRA $5B', 0x6F, 0x5B, 'an undocumented instruction that shifts the byte right: used to clear leftovers'],
+    ['SAX $5C', 0x8F, 0x5C, 'an undocumented instruction that stores A AND X: used to force a small value'], ['JSR $005B', 0x20, 0x5B, 'call the finished trampoline']];
+  const info = document.createElement('span'); info.className = 'mut';
+  function show(o) { el.innerHTML = padHtml(1, o[1], 'the instruction') + padHtml(2, o[2], 'its operand'); info.textContent = o[0] + ': ' + o[3] + '.'; }
+  OPS.forEach(o => { const b = document.createElement('button'); b.type = 'button'; b.textContent = o[0]; b.onclick = () => show(o); ctl.appendChild(b); });
+  ctl.appendChild(info); show(OPS[0]);
+})();
+(function () {
+  const el = $('bit-demo'), sel = $('bit-sel'); if (!el) return;
+  const TR = [0x20, 0xB2, 0xE1, 0x20, 0xEB, 0xE9, 0xA6, 0x75, 0xA5, 0xF5, 0x9D, 0x01, 0x03, 0xE6, 0x75, 0xD0, 0xEF, 0x4C, 0x01, 0x03];
+  const hx = v => v.toString(16).toUpperCase().padStart(2, '0');
+  TR.forEach((b, i) => { const o = document.createElement('option'); o.value = i; o.textContent = '$' + hx(0x5B + i) + ' = $' + hx(b); sel.appendChild(o); });
+  sel.value = 2; let cur = 0, timer = null, seq = [];
+  function build() {
+    const i = +sel.value, target = TR[i], addr = 0x5B + i; seq = []; let v = 0, started = false;
+    for (let b = 7; b >= 0; b--) { if (started) { v = (v << 1) & 255; seq.push(['ASL', 0x0E, addr, v]); } if ((target >> b) & 1) { v |= 1; seq.push(['INC', 0xEE, addr, v]); started = true; } }
+    cur = seq.length; paint();
+  }
+  const btns = v => BTN.filter((b, i) => (v >> (7 - i)) & 1).join(' ');
+  function paint() {
+    el.innerHTML = '<table><tr><td>frame</td><td>pad 1 holds</td><td>pad 2</td><td>runs as</td><td>the byte</td></tr>' + seq.map((s, k) =>
+      '<tr class="' + (k === cur - 1 ? 'cur' : k >= cur ? 'fut' : '') + '"><td>' + (k + 1) + '</td><td>' + btns(s[1]) + '</td><td>$' + hx(s[2]) + '</td><td>' + s[0] + ' $' + hx(s[2]) + '</td><td>' +
+      s[3].toString(2).padStart(8, '0').replace(/1/g, '<span class="b1">1</span>') + '</td></tr>').join('') + '</table>';
+    $('bit-info').textContent = seq.length + ' frames for this byte';
+  }
+  sel.onchange = () => { clearInterval(timer); build(); };
+  $('bit-play').onclick = () => { clearInterval(timer); cur = 0; paint(); timer = setInterval(() => { cur++; paint(); if (cur >= seq.length) clearInterval(timer); }, 500); };
+  build();
+})();
+
+// ---------- the stream ----------
+(function () {
+  const cv = $('cv-stream'); if (!cv) return; const c = ctx2d(cv);
+  const DATA = [96, 1, 128, 1, 0, 0, 0, 162, 5, 189, 89, 1, 240, 3, 222, 89, 1, 202, 208, 245, 32, 110, 109, 165, 14], hx = v => v.toString(16).toUpperCase().padStart(2, '0');
+  const role = i => i === 0 ? 'addr lo' : i === 1 ? 'addr hi' : i === 2 ? 'length' : 'data';
+  let acc = 0, pos = 0;
+  function draw(t, dt) {
+    acc += dt; if (acc > 0.7) { acc = 0; pos += 2; if (pos > DATA.length + 4) pos = 0; }
+    const K = colors(), W = 760; c.clearRect(0, 0, W, 220);
+    c.fillStyle = K.muted; c.textAlign = 'left'; c.fillText('from the pads, two bytes a frame', 20, 16);
+    const first = Math.max(0, pos - 12);
+    for (let i = first; i < Math.min(DATA.length, first + 22); i++) {
+      const x = 20 + (i - first) * 33, done = i < pos, now = i >= pos - 2 && i < pos;
+      c.fillStyle = now ? K.text : done ? K.rule : K.bg; rr(c, x, 30, 29, 26, 4); c.fill();
+      c.fillStyle = now ? K.bg : i % 2 ? K.luigi : K.mario; c.textAlign = 'center'; c.font = '12px ui-monospace, monospace'; c.fillText(hx(DATA[i]), x + 14.5, 43);
+      if (now) { c.fillStyle = K.text; c.font = '11px ui-sans-serif, system-ui, sans-serif'; c.fillText(role(i), x + 14.5, 68); c.fillText(i % 2 ? 'pad 2' : 'pad 1', x + 14.5, 82); }
+    }
+    c.font = '13px ui-sans-serif, system-ui, sans-serif'; c.textAlign = 'left'; c.fillStyle = K.muted;
+    c.fillText(pos >= 3 ? 'record: write ' + DATA[2] + ' bytes at $' + hx(DATA[1]) + hx(DATA[0]) : 'reading the record header', 20, 112);
+    c.fillText('memory at $0160', 20, 140);
+    for (let i = 0; i < 20; i++) {
+      const x = 20 + i * 36, got = pos > i + 3;
+      c.fillStyle = got ? K.luigi : K.bg; rr(c, x, 152, 32, 26, 4); c.fill();
+      c.fillStyle = got ? '#fff' : K.muted; c.textAlign = 'center'; c.font = '12px ui-monospace, monospace'; c.fillText(got ? hx(DATA[i + 3]) : '..', x + 16, 165);
+    }
+    c.font = '11px ui-monospace, monospace'; c.fillStyle = K.muted; c.textAlign = 'left';
+    c.fillText('other player: size, -, power-up', 20, 192); c.fillText('Live', 128, 206); c.fillText('TwoPass: ldx #5 / lda SHADOW+ITIMER-1,x ...', 164, 192);
+    c.font = '13px ui-sans-serif, system-ui, sans-serif';
+  }
+  loop(cv, draw, $('st-play'));
+})();
+
+// ---------- the whole movie ----------
+(function () {
+  const el = $('tl'); if (!el) return;
+  const S = [
+    [0, 'Power on', 'The BIOS loads the disk. The published run starts 1-1 at frame 699.', 'muted'],
+    [699, 'The published run', 'It plays 1-1 and 1-2, then reaches glitch worlds numbered 36 at frame 4,328.', 'enemy'],
+    [9883, 'Finishing the castle', 'Finishing a castle in world 36 sets $07FC to 1 at frame 10,438, and the game restarts from 1-1.', 'gold'],
+    [10474, 'Second lap', 'The same route again, this time to make the game write $08 over $9C9D. That lands on frame 19,343, followed by a soft reset.', 'enemy'],
+    [19408, 'World 3-1', 'threecreepio\'s setup inputs select 3-1 and bring a mushroom and the required enemies into play.', 'mario'],
+    [19818, 'Controller bytes run as code', 'One instruction a frame for 225 frames: clear seven bytes, then build the 20-byte trampoline at $5B.', 'mario'],
+    [20043, 'The trampoline', 'The trampoline stores 256 controller bytes at $0301–$0400. The last byte is unused.', 'mario'],
+    [20299, 'The second stage', 'The screen goes black. 539 frames of patch stream, two bytes per frame.', 'luigi'],
+    [20838, 'Warm reset', 'The loader restores $9C9D, $07FC is cleared, and the game restarts without reloading the disk. Start is pressed on frame 20,887.', 'gold'],
+    [21052, 'Co-op', 'World 1-1 begins with both brothers. 100,241 game frames follow, through all 32 levels, to the princess at frame 121,619.', 'luigi'],
+    [122830, null]];
+  const bar = document.createElement('div'); bar.className = 'bar'; const info = document.createElement('div'); info.className = 'info'; el.append(bar, info);
+  const K = { muted: '#7a828c', enemy: '#2f6fd6', gold: '#b8902a', mario: '#c8372d', luigi: '#2e8b3a' };
+  function pick(i) {
+    [...bar.children].forEach((b, k) => b.classList.toggle('sel', k === i));
+    const s = S[i], n = S[i + 1][0] - s[0]; info.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = 'frames ' + s[0].toLocaleString() + ' to ' + (S[i + 1][0] - 1).toLocaleString(); info.append(b, ' (' + (n / 60.0988).toFixed(n < 6000 ? 1 : 0) + ' s) · ' + s[1], document.createElement('br'), s[2]);
+  }
+  S.slice(0, -1).forEach((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.flex = Math.pow(S[i + 1][0] - s[0], 0.33) + ' 1 0'; b.style.background = K[s[3]]; b.title = s[1]; b.setAttribute('aria-label', s[1]); b.onclick = () => pick(i); bar.appendChild(b); });
+  pick(5);
+})();
+
+
+
+</script>
+</body>
+</html>
