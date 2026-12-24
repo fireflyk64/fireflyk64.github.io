@@ -1272,12 +1272,18 @@ loop: jsr FDSBIOS_VINTWAIT   <span class="c">; BIOS: wait for the next frame</sp
 <ol class="steps">
 <li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
 <li><b>Image your original disk.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk. Neither file is part of this project.</li>
-<li><b>Download the Lua script.</b> Save <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-dual.lua">coop-install-dual.lua</a> from the repository.</li>
+<li><b>Download the Lua script.</b> Pick a difficulty and save its script from the repository:
+<ul>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a>: when either brother loses a life, both start the level again. This is the game described in this article.</li>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a>: a brother who dies sits out and the other plays on alone. Both are back when the level is cleared.</li>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a>: the same, and he is also back after the next pipe or vine.</li>
+</ul>
+In medium and easy the life is lost only when the brother left alone dies too. To change difficulty, reload the disk first.</li>
 <li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
 <figure class="shot"><a href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></figure></li>
 <li><b>Open the Debug menu.</b> Load the disk, then choose Debug, then Script Window.
 <figure class="shot"><a href="try-debug-menu.png"><img src="try-debug-menu.png" width="512" height="410" alt="Mesen's Debug menu with Script Window highlighted" loading="lazy"></a></figure></li>
-<li><b>Load the script.</b> In the script window, click the open-folder button and pick <code>coop-install-dual.lua</code>. The log at the bottom should say "co-op patch installed (29 sites)". If it doesn't, press the run button (the triangle).
+<li><b>Load the script.</b> In the script window, click the open-folder button and pick the script you saved. The log at the bottom should say "co-op patch installed", with the number of places it wrote. If it doesn't, press the run button (the triangle).
 <figure class="shot"><a href="try-script-window.png"><img src="try-script-window.png" width="600" height="500" alt="Mesen's script window with the co-op script loaded; the open and run buttons are highlighted and the log reads: co-op patch installed (29 sites)" loading="lazy"></a></figure></li>
 <li><b>Hit play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
 </ol>
