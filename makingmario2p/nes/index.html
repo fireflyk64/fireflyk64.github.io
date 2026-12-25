@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mario2p: co-op patcher for Super Mario Bros. (NES cartridge)</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 12px 0; } .muted { color: var(--muted); font-size: 0.93rem; }
+  a { color: var(--link); }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin: 20px 0; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  label.opt { display: block; padding: 6px 0; cursor: pointer; }
+  label.opt b { font-weight: 600; }
+  input[type=file] { font: inherit; max-width: 100%; }
+  button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--text); cursor: pointer; margin: 4px 8px 4px 0; }
+  button.primary { background: var(--link); color: var(--bg); border-color: var(--link); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
+  code { font-size: 0.92em; }
+</style>
+<script data-goatcounter="https://hellcatv.goatcounter.com/count" async src="/count.js"></script>
+</head>
+<body>
+<main>
+<h1>Two-player co-op for Super Mario Bros. (NES cartridge)</h1>
+<p>This page patches your own copy of <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi.</p>
+<p class="muted">Your ROM is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
+
+<div class="card">
+<h2>1. Choose your ROM</h2>
+<input type="file" id="rom" accept=".nes">
+<p id="status" role="status"></p>
+</div>
+
+<div class="card">
+<h2>2. Choose a difficulty</h2>
+<label class="opt"><input type="radio" name="mode" value="hard" checked> <b>Hard</b>: when either brother loses a life, both start the level again.</label>
+<label class="opt"><input type="radio" name="mode" value="medium"> <b>Medium</b>: a brother who dies sits out and the other plays on alone. Both are back when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="easy"> <b>Easy</b>: the same, and he is also back after the next pipe or vine.</label>
+<p class="muted">In medium and easy the life is lost only when the brother left alone dies too.</p>
+</div>
+
+<div class="card">
+<h2>3. Download</h2>
+<button class="primary" id="dl-rom" disabled>Patched ROM (.nes)</button>
+<button id="dl-ips" disabled>IPS patch (.ips)</button>
+<p class="muted">The patched ROM runs as it is. The IPS patch turns the same original ROM into it, for emulators and handhelds that apply patches themselves: give it the same file name as the ROM, with <code>.ips</code> in place of <code>.nes</code>.</p>
+<p class="muted">The patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+</div>
+</main>
+<script>
+const PRG_SHA1 = "fefa1097449a3a11ebf8c6199e905996c5dc8fbd";
+const PATCHES = {"hard":[[352,"01000000a205bd5901f003de5901cad0f520688da50ec908b0062cb2014cca82f00dc90bf00920c98220c4014cc98220988720c40120c982209e014cab87ad630149018d6301adfc06acfd068cfc068dfd0660ad410138ed1c07c918a9019003ad230760a9288de40620e9eea9048de40660"],[37508,"a50e38e904c90290034cb301a586ed1c07c9709008a9038dff06a90060ad2307602021dce6cee6ce60"],[37506,"3860"],[36200,"20ab87a2044c608820aff12052f12073e24c45db"],[54804,"202382"],[37059,"af"],[34912,"8608b50ff016b516c9249010c92bb00c20708d8adda203d00320a592ca10e160"],[34911,"60"],[34712,"060da50a0a660d60"],[34731,"a9008d6a034c4ab0"],[33099,"4383"],[32842,"de8d"],[36318,"a9018ddf8da9008d06208d0620aaad0720ad07209d6001e810f7a9008df98d4c198e"],[39316,"001633505690"],[32875,"e3e3"],[55381,"18"],[55238,"38"],[46634,"39"],[44778,"ad6301f00320a601206401ea"],[44957,"208492"],[61393,"202982"],[33225,"a948"],[37029,"38"],[36796,"0448608098b0c8c8e0f0f0f4f8787c"],[47339,"2900"],[33315,"0600a5861860adc4030d630160"],[33312,"4c4c83"],[33349,"adfc060dfd06c910f03ec990f03aaefc07f02dc940d029ad8007d024a9108d8007ae6b07e88a29078d6b0720b682bd3f829d0003e8e00630f5ac5f07c88c0403a9008dfc064ceaae0a9006adfd0720b68220039cee5d07ee5707ee7007adfc078d6a07a9008d7207a2179ddd07ca10fa608d5f07a2008e6007600d1d3345576d869fb5ceb8a20ebc0007bd4b0170039d0007989d4b01ca10eea204bc8107bd5a0170039d8107989d5a01ca10eea209bcbf82b9000048bd3b017003990000689d3b01ca10eaa205bc9499b9000448bd45017003990004689d4501ca10ea701eae1407ad5f018d14078e5f01a202bc5407bd60019d5407989d6001ca10f060204c83a9188d000260a9f8a23c9d00029d40029d80029dc002cacacaca10ee60ad400138e9048d40016020e9eeadad03e9168dad03209e0120c4014c9e01"],[34627,"b201"],[58352,"488404b9b0e31875868505b56d69004aa5056a4a4a4ac910900269bf8506a9058507b5ce1879cce329f038e9208502a8b1068503a40468d003b5ce2cb5864c92e3"],[49292,"206383a56d38e904856dad250738e9048d2507a201bd1a0738e9049d1a07ca10f4ea"],[33694,"6d83"],[58258,"290f8504a50360"],[36028,"302719"],[36064,"302719"],[36100,"302719"],[36136,"302719"],[59483,"02"],[59493,"02"],[59497,"020202"]],"medium":[[352,"01000000a205bd5901f003de5901cad0f520688da50ec908900ad00badd301f00f4c94824c8d8220c68220c5014cc68220988720c50120c682209f014cab87ad630149018d6301adfc06acfd068cfc068dfd0660ad410138ed1c07c918a9019003ad230760a9288de40620e9eea9048de4066000"],[37508,"a50e38e904c90290034cb401a586ed1c07c9709008a9038dff06a90060ad2307602021dce6cee6ce60"],[37506,"3860"],[36200,"20ab87a2044c608820aff12052f12073e24c45db"],[54804,"202382"],[37059,"af"],[34912,"8608b50ff016b516c9249010c92bb00c20708d8adda203d00320a592ca10e160"],[34911,"60"],[34712,"060da50a0a660d60"],[34731,"a9008d6a034c4ab0"],[33099,"4083"],[32842,"de8d"],[36318,"a9018ddf8da9008d06208d0620aaad0720ad07209d6001e810f7a9008df98d4c198e"],[45494,"4c9a82"],[39316,"001633505690"],[32875,"e3e3"],[55381,"18"],[55238,"38"],[46634,"39"],[44778,"ad6301f00320a701206401ea"],[44957,"208492"],[61393,"202982"],[33225,"a948"],[37029,"38"],[36796,"0448608098b0c8c8e0f0f0f4f8787c"],[47339,"2900"],[33315,"0600a5861860adc4030d630160"],[33312,"4c4983"],[33349,"adfc060dfd06c910f00cc990f008a9008dfc064ceaae0a9006adfd0720848220039cee5d07ee5707ee7007adfc078d6a07a9008d7207a2179ddd07ca10fa608d5f07a2008e600760c905d0034ed3012cb3014cc7824ed301b018eed30120c682209f01a9008d23078d1207a908850e4ced90a906850e600d1d3345576d869fb5ceb8a20ebc0007bd4b0170039d0007989d4b01ca10eea204bc8107bd5a0170039d8107989d5a01ca10eea209bcbc82b9000048bd3b017003990000689d3b01ca10eaa205bc9499b9000448bd45017003990004689d4501ca10ea701eae1407ad5f018d14078e5f01a202bc5407bd60019d5407989d6001ca10f060204983a9188d000260a9f8a23c9d00029d40029d80029dc002cacacaca10ee60ad400138e9048d4001604ed30120e9eeadad03e9168dad03209f0120c5014c9f01"],[34627,"b301"],[58352,"488404b9b0e31875868505b56d69004aa5056a4a4a4ac910900269bf8506a9058507b5ce1879cce329f038e9208502a8b1068503a40468d003b5ce2cb5864c92e3"],[49292,"206083a56d38e904856dad250738e9048d2507a201bd1a0738e9049d1a07ca10f4ea"],[33694,"6a83"],[58258,"290f8504a50360"],[36028,"302719"],[36064,"302719"],[36100,"302719"],[36136,"302719"],[59483,"02"],[59493,"02"],[59497,"020202"]],"easy":[[352,"01000000a205bd5901f003de5901cad0f520688da50ec908900ad00badd301f00f4c90824c8d8220c28220c5014cc28220988720c50120c282209f014cab87ad630149018d6301adfc06acfd068cfc068dfd0660ad410138ed1c07c918a9019003ad230760a9288de40620e9eea9048de4066000"],[37508,"a50e38e904c90290034cb401a586ed1c07c9709008a9038dff06a90060ad2307602021dce6cee6ce60"],[37506,"3860"],[36200,"20ab87a2044c608820aff12052f12073e24c45db"],[54804,"202382"],[37059,"af"],[34912,"8608b50ff016b516c9249010c92bb00c20708d8adda203d00320a592ca10e160"],[34911,"60"],[34712,"060da50a0a660d60"],[34731,"a9008d6a034c4ab0"],[33099,"3c83"],[32842,"de8d"],[36318,"a9018ddf8da9008d06208d0620aaad0720ad07209d6001e810f7a9008df98d4c198e"],[45494,"4c9682"],[39316,"001633505690"],[32875,"e3e3"],[55381,"18"],[55238,"38"],[46634,"39"],[44778,"ad6301f00320a701206401ea"],[44957,"208492"],[61393,"202982"],[33225,"a948"],[37029,"38"],[36796,"0448608098b0c8c8e0f0f0f4f8787c"],[47339,"2900"],[33315,"0600a5861860adc4030d630160"],[33312,"4c4583"],[33349,"adfc060dfd06c910f00cc990f008a9008dfc064ceaae0a9006adfd0720848220039cee5d07ee5707ee7007adfc078d6a07a9008d7207a2179ddd07ca10fa608d5f07a2008e6007604ed3012cb3014cc3824ed301b018eed30120c282209f01a9008d23078d1207a908850e4ced90a906850e600d1d3345576d869fb5ceb8a20ebc0007bd4b0170039d0007989d4b01ca10eea204bc8107bd5a0170039d8107989d5a01ca10eea209bcb882b9000048bd3b017003990000689d3b01ca10eaa205bc9499b9000448bd45017003990004689d4501ca10ea701eae1407ad5f018d14078e5f01a202bc5407bd60019d5407989d6001ca10f060204583a9188d000260a9f8a23c9d00029d40029d80029dc002cacacaca10ee60ad400138e9048d40016020e9eeadad03e9168dad03209f0120c5014c9f01"],[34627,"b301"],[58352,"488404b9b0e31875868505b56d69004aa5056a4a4a4ac910900269bf8506a9058507b5ce1879cce329f038e9208502a8b1068503a40468d003b5ce2cb5864c92e3"],[49292,"205c83a56d38e904856dad250738e9048d2507a201bd1a0738e9049d1a07ca10f4ea"],[33694,"6683"],[58258,"290f8504a50360"],[36028,"302719"],[36064,"302719"],[36100,"302719"],[36136,"302719"],[59483,"02"],[59493,"02"],[59497,"020202"]]};
+// mario2p cartridge patcher: the same steps as "tools/mario2p.py nes". Works in a browser and in Node.
+// PATCHES = {hard: [[address, "hex"], ...], medium: ..., easy: ...} and PRG_SHA1 are set by the page.
+"use strict";
+const TILES = [0xE5, 0xE6, 0xEB, 0xEC, 0xED, 0xEE, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD,
+               0x7C, 0x7D, 0xD1, 0x8C, 0xD3, 0xD2, 0x89, 0x88, 0x8B, 0x8A, 0xD5, 0xD4, 0xE3, 0xE2, 0xD6, 0xD9];
+
+function hexBytes(h) { const b = new Uint8Array(h.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(2 * i, 2), 16); return b; }
+
+// Why a ROM cannot be used, or null. sha1hex: SHA-1 of the 32 KB program (bytes 16..32783), lower-case hex.
+function checkRom(rom, sha1hex, expected) {
+  if (rom.length < 16 + 0xA000 || rom[0] !== 0x4E || rom[1] !== 0x45 || rom[2] !== 0x53 || rom[3] !== 0x1A)
+    return "This is not an iNES file (.nes).";
+  if (rom[4] !== 2 || rom[5] !== 1 || (rom[6] >> 4) || (rom[7] & 0xF0))
+    return "This is not the expected cartridge image: 32 KB program, 8 KB tiles, mapper 0.";
+  if (sha1hex !== expected)
+    return "The program in this ROM is not Super Mario Bros. (Japan, USA) / (World). It may be another revision, or already patched.";
+  return null;
+}
+
+// The co-op ROM: mapper 3 with two tile banks. Bank 0 is the game's tiles with a few redrawn for Luigi's
+// palette; bank 1 starts with the 128 bytes that the patch copies to $0160 at reset.
+function patchRom(rom, patch) {
+  const out = new Uint8Array(16 + 0x8000 + 0x4000).fill(0xFF);
+  out.set(rom.subarray(0, 16 + 0xA000), 0);
+  const prg = 16, chr0 = 16 + 0x8000, chr1 = 16 + 0xA000;
+  for (const [addr, hx] of patch) {
+    const b = hexBytes(hx);
+    if (addr >= 0x8000) out.set(b, prg + addr - 0x8000);
+    else { if (addr < 0x160 || addr + b.length > 0x1E0) throw new Error("patch site outside $0160-$01DF"); out.set(b, chr1 + addr - 0x160); }
+  }
+  for (const t of TILES) {                       // colour 1 -> 3, 2 -> 1, 3 -> 2
+    const o = chr0 + t * 16, p0 = out.slice(o, o + 8), p1 = out.slice(o + 8, o + 16);
+    for (let i = 0; i < 8; i++) { out[o + i] = p0[i] ^ p1[i]; out[o + 8 + i] = p0[i]; }
+  }
+  out[5] = 2; out[6] = (out[6] & 0x0F) | 0x30;
+  return out;
+}
+
+// An IPS patch that turns `old` into `neu` (neu may be longer).
+function makeIps(old, neu) {
+  const out = [0x50, 0x41, 0x54, 0x43, 0x48]; let i = 0;
+  const differs = k => k >= old.length || old[k] !== neu[k];
+  while (i < neu.length) {
+    if (!differs(i)) { i++; continue; }
+    let j = i;
+    while (j < neu.length && j - i < 0xFFFF) {
+      if (!differs(j)) { let any = false; for (let k = j; k < j + 6 && k < neu.length; k++) if (differs(k)) { any = true; break; } if (!any || j + 6 >= neu.length) break; }
+      j++;
+    }
+    if (i === 0x454F46) throw new Error("record at the EOF marker offset");
+    out.push(i >> 16 & 255, i >> 8 & 255, i & 255, (j - i) >> 8 & 255, (j - i) & 255);
+    for (let k = i; k < j; k++) out.push(neu[k]);
+    i = j;
+  }
+  out.push(0x45, 0x4F, 0x46);
+  return new Uint8Array(out);
+}
+
+if (false) module.exports = { checkRom, patchRom, makeIps, TILES };
+
+(function () {
+  const $ = id => document.getElementById(id), status = $("status");
+  let rom = null, name = "smb";
+  function say(text, cls) { status.textContent = text; status.className = cls || ""; }
+  function ready(ok) { $("dl-rom").disabled = !ok; $("dl-ips").disabled = !ok; }
+  $("rom").addEventListener("change", async e => {
+    rom = null; ready(false);
+    const f = e.target.files[0]; if (!f) { say(""); return; }
+    try {
+      const data = new Uint8Array(await f.arrayBuffer());
+      let sha = "";
+      if (data.length >= 16 + 0x8000) sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", data.subarray(16, 16 + 0x8000)))).map(b => b.toString(16).padStart(2, "0")).join("");
+      const why = checkRom(data, sha, PRG_SHA1);
+      if (why) { say(why, "bad"); return; }
+      rom = data; name = f.name.replace(/[.]nes$/i, ""); say("This is the right ROM.", "ok"); ready(true);
+    } catch (err) { say("Could not read the file: " + err.message, "bad"); }
+  });
+  function save(bytes, fileName) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  function build() { const mode = document.querySelector("input[name=mode]:checked").value; return [mode, patchRom(rom, PATCHES[mode])]; }
+  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ").nes"); });
+  $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
+})();
+</script>
+</body>
+</html>
