@@ -66,6 +66,8 @@
   pre.asm .f { color: var(--muted); display: block; margin-bottom: 6px; font-family: inherit; }
   figure { margin: 28px 0; }
   figure video { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+  figure .yt { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; }
+  figure .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   figure.diagram { width: min(760px, calc(100vw - 32px)); margin-left: 50%; transform: translateX(-50%);
     background: var(--card); border-radius: 10px; padding: 10px 8px; }
   figure.diagram svg, figure.diagram canvas { display: block; width: 100%; height: auto; }
@@ -148,8 +150,8 @@
   <p class="tryit"><a href="#try">&#9654;&#xFE0E; Try it yourself: play it in an emulator in seven steps</a></p><p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
 </header>
 <figure class="splash">
-  <video src="coop.mp4" poster="coop-poster.jpg" width="640" height="480" autoplay muted loop playsinline aria-label="World 1-1 with Mario and Luigi both on screen, running and jumping at the same time"></video>
-<figcaption>World 1-1, both brothers playing together. Mario is moved using controller 1 and Luigi is moved using controller 2.</figcaption>
+  <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/18ab3Qlyp38?start=325" title="NES Super Mario: How I met your brother. Full ACE detail" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+<figcaption>The full run on video, starting at 5:25. <a href="https://youtu.be/18ab3Qlyp38?t=325">Watch it on YouTube</a>.</figcaption>
 </figure>
 <nav class="toc" aria-label="Contents">
   <details open>
@@ -1270,6 +1272,10 @@ loop: jsr FDSBIOS_VINTWAIT   <span class="c">; BIOS: wait for the next frame</sp
 <h2>Try it yourself</h2>
 <p>You can play the two-player game in an emulator in a few minutes. This route skips the controller-port installation described above: a short script writes the same 987 bytes while the title screen is showing. I tested these steps with Mesen 2.1.1.</p>
 <p><b>No disk system?</b> The patch also works on the NES cartridge game. The <a href="https://wolf3d59.github.io/mario2p/">NES two-player patcher</a> patches your own copy of <i>Super Mario Bros.</i> in the browser and gives you a ROM, or an IPS patch, for any emulator or handheld. The steps below are for the Disk System version in Mesen.</p>
+<figure class="splash">
+  <video src="coop.mp4" poster="coop-poster.jpg" width="640" height="480" autoplay muted loop playsinline aria-label="World 1-1 with Mario and Luigi both on screen, running and jumping at the same time"></video>
+<figcaption>What you get: World 1-1, both brothers playing together. Mario is moved using controller 1 and Luigi is moved using controller 2.</figcaption>
+</figure>
 <ol class="steps">
 <li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
 <li><b>Image your original disk.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk. Neither file is part of this project.</li>
