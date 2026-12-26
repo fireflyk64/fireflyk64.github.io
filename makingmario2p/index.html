@@ -131,6 +131,10 @@
   .sites .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
   .refs { font-size: 15px; margin-top: 40px; color: var(--muted); } .refs ul { margin-top: 6px; }
   h1 .sub { display: block; font-size: .55em; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-top: 8px; }
+  /* phones: the video comes right after the first paragraph; wider screens: all the text first, then the video */
+  header.post figure.splash { margin: 0 0 14px; } header.post .rest { margin-top: 16px; }
+  @media (max-width: 700px) { header.post { padding-top: 20px; } header.post > p:first-of-type + h1 + p { margin-bottom: 14px; } }
+  @media (min-width: 701px) { header.post { display: flex; flex-direction: column; } header.post .rest { order: 1; margin-top: 0; } header.post .byline { order: 2; } header.post .tryit { order: 3; } header.post .links { order: 4; } header.post figure.splash { order: 5; margin: 36px 0 28px; } }
   p.tryit { margin: 14px 0 0; font-weight: 600; } p.tryit a { text-decoration: none; }
   p.cta { margin: 22px 0 6px; } p.cta a { display: inline-block; padding: 12px 22px; border-radius: 10px; background: var(--link); color: var(--bg); font-weight: 700; font-size: 1.15em; text-decoration: none; }
   p.cta a:hover { filter: brightness(1.08); } p.cta-note { margin-top: 6px; }
@@ -146,14 +150,16 @@
 <header class="post">
   <p class="kicker">Famicom Disk System · 6502 assembly · arbitrary code execution</p>
   <h1>NES Mario: How I met your brother <span class="sub">[Coop play on the Famicom Disk System]</span></h1>
-<p>In the original Super Mario Bros., two players have to take turns. That can be educational for kids, teaching them how to share, but the console came with two controllers. This article shows how the Mario ACE productionized by threecreepio can be used to insert 987 bytes of 6502 assembly so that both players can play Mario at the same time. The effect is that an unmodified game for the original Famicom Disk System, run here in an emulator, can be upgraded to two-player Mario through inputs from the controller ports.</p>
-  <p class="byline">By <a class="author" rel="author" href="https://graphics.stanford.edu/~danielh">danielrh</a> · <time datetime="2026-12-23">December 2026</time></p>
-  <p class="tryit"><a href="https://wolf3d59.github.io/mario2p/">&#9654;&#xFE0E; Try it: patch your game in the browser, or run an input script</a></p><p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
-</header>
+<p>In the original Super Mario Bros., two players have to take turns. That can be educational for kids, teaching them how to share, but the console came with two controllers.</p>
 <figure class="splash">
   <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/BHseXa8gWcI" title="Super Mario Bros. but Luigi plays simultaneously (NES/FDS glitch)" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
 <figcaption>The full run on video. The ACE is fast-forwarded into the first 13 seconds, then both brothers play. <a href="https://youtu.be/BHseXa8gWcI">Watch it on YouTube</a>.</figcaption>
 </figure>
+  <p class="tryit"><a href="https://wolf3d59.github.io/mario2p/">&#9654;&#xFE0E; Try it: patch your game in the browser, or run an input script</a></p>
+<p class="rest">This article shows how the Mario ACE productionized by threecreepio can be used to insert 987 bytes of 6502 assembly so that both players can play Mario at the same time. The effect is that an unmodified game for the original Famicom Disk System, run here in an emulator, can be upgraded to two-player Mario through inputs from the controller ports.</p>
+  <p class="byline">By <a class="author" rel="author" href="https://graphics.stanford.edu/~danielh">danielrh</a> · <time datetime="2026-12-23">December 2026</time></p>
+  <p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
+</header>
 <nav class="toc" aria-label="Contents">
   <details open>
     <summary>Contents</summary>
