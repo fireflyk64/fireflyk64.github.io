@@ -151,13 +151,13 @@
   <p class="tryit"><a href="https://wolf3d59.github.io/mario2p/">&#9654;&#xFE0E; Try it: patch your game in the browser, or run an input script</a></p><p class="links"><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's smb1j-ace-tc</a><a href="#source">The whole source</a></p>
 </header>
 <figure class="splash">
-  <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/18ab3Qlyp38?start=351" title="NES Super Mario: How I met your brother. Full ACE detail" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-<figcaption>The full run on video, starting at 5:51, where the two-player game begins. Scroll back for the ACE. <a href="https://youtu.be/18ab3Qlyp38?t=351">Watch it on YouTube</a>.</figcaption>
+  <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/BHseXa8gWcI" title="Super Mario Bros. but Luigi plays simultaneously (NES/FDS glitch)" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+<figcaption>The full run on video. The ACE is fast-forwarded into the first 13 seconds, then both brothers play. <a href="https://youtu.be/BHseXa8gWcI">Watch it on YouTube</a>.</figcaption>
 </figure>
 <nav class="toc" aria-label="Contents">
   <details open>
     <summary>Contents</summary>
-    <ol><li><a href="#wish">Player state in the original game</a></li><li><a href="#ram">A game that runs from writable RAM</a></li><li><a href="#twopass">Two player updates per frame</a></li><li><a href="#exchange">Exchanging 40 bytes of player state</a></li><li><a href="#together">Scripted movement and power-up transitions</a></li><li><a href="#parity">Frame parity in collision detection</a></li><li><a href="#buttons">Button history and jump timing</a></li><li><a href="#scroll">Scroll limits for a shared screen</a></li><li><a href="#lifts">Collision detection on moving platforms</a></li><li><a href="#sprites">Drawing both Mario and Luigi</a></li><li><a href="#space">Finding 987 free bytes in a full game</a></li><li><a href="#speed">Reducing CPU time per frame</a></li><li><a href="#corners">Maze resets, victory sequences and the title screen</a></li><li><a href="#ace">Executing 6502 instructions with a controller</a></li><li><a href="#loader">The second stage</a></li><li><a href="#source">The whole source</a></li><li><a href="#try">Try it yourself</a></li></ol>
+    <ol><li><a href="#wish">Player state in the original game</a></li><li><a href="#ram">A game that runs from writable RAM</a></li><li><a href="#twopass">Two player updates per frame</a></li><li><a href="#exchange">Exchanging 40 bytes of player state</a></li><li><a href="#together">Scripted movement and power-up transitions</a></li><li><a href="#parity">Frame parity in collision detection</a></li><li><a href="#buttons">Button history and jump timing</a></li><li><a href="#scroll">Scroll limits for a shared screen</a></li><li><a href="#lifts">Collision detection on moving platforms</a></li><li><a href="#sprites">Drawing both Mario and Luigi</a></li><li><a href="#space">Finding 987 free bytes in a full game</a></li><li><a href="#speed">Reducing CPU time per frame</a></li><li><a href="#corners">Maze resets, victory sequences and the title screen</a></li><li><a href="#ace">Executing 6502 instructions with a controller</a></li><li><a href="#loader">The second stage</a></li><li><a href="#source">The whole source</a></li><li><a href="#try">Try it yourself</a></li><li><a href="#ace-video">Appendix: the ACE at full length</a></li></ol>
   </details>
 </nav>
 
@@ -1299,6 +1299,11 @@ In medium and easy the life is lost only when the brother left alone dies too. T
 <li><b>Hit play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
 </ol>
 <p>The patch lives in RAM. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. The <a href="https://github.com/wolf3d59/mario2p/blob/main/docs/mesen.md">repository's Mesen notes</a> have more detail, including a way to watch the controller-port installation itself.</p>
+</section>
+
+<section id="ace-video">
+<h2>Appendix: the ACE at full length</h2>
+<p>The video at the top fast-forwards through the ACE. <a href="https://youtu.be/18ab3Qlyp38">This recording</a> shows all of it at normal speed. The two-player game begins at <a href="https://youtu.be/18ab3Qlyp38?t=351">5:51</a>.</p>
 </section>
 <div class="refs"><b>Technical references</b><ul><li>mario2p source · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/coop.s">coop.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/src/loader.s">loader.s</a> · <a href="https://github.com/wolf3d59/mario2p/blob/main/docs/testing.md">Mesen test notes</a></li><li>doppelganger’s <a href="https://gist.github.com/1wErt3r/4048722">Super Mario Bros. disassembly</a> · PlayerEnemyCollision, PlayerHammerCollision and ProcFireball_Bubble</li><li>NESdev · <a href="https://www.nesdev.org/wiki/FDS_BIOS">FDS BIOS</a> and <a href="https://www.nesdev.org/wiki/Programming_the_FDS">Programming the FDS</a></li></ul></div></main>
 <script>
