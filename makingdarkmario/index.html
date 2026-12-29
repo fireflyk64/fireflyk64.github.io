@@ -98,47 +98,33 @@
   <img src="img-share.jpg" width="1280" height="720" alt="It's right behind you: Mario jumps for a pipe while a dark figure with red eyes comes out of the black on the left">
 </figure>
   <p class="tryit"><a href="https://wolf3d59.github.io/mario2p/">&#9654;&#xFE0E; Try it: patch your own cartridge ROM in the browser and choose Dark Luigi</a></p>
-<p>You play Mario. A completely dark Luigi hunts you through all 32 levels, and the screen goes black behind him. The video tells it as a ghost story. The game itself is a patch, built from parts of the <a href="../makingmario2p/">co-op Mario and Luigi project</a>.</p>
+<p>As typical you are Mario. But all is not right in the mushroom kingdom. As you begin to explore to find a path to the princess, you hear footsteps. Something seems off-key. There’s a breeze that smells...musty. The light is dimming, but you thought it was noon--no it’s twilight. The footsteps are coming closer...</p>
+<p>This is a glitch, born of a bug that turned Luigi’s palette black in the <a href="../makingmario2p/">co-op Mario and Luigi project</a>.</p>
   <p class="byline">By <a class="author" rel="author" href="https://graphics.stanford.edu/~danielh">danielrh</a> · <time datetime="2026-12-29">December 2026</time></p>
   <p class="links"><a href="https://youtu.be/oKwY9noPxxU">Watch the full run</a><a href="https://github.com/wolf3d59/mario2p">Source on GitHub</a><a href="https://github.com/wolf3d59/mario2p/blob/main/dark/dark.s">dark.s</a></p>
 </header>
 
-<h2>Where he comes from</h2>
-<ul>
-<li>In co-op, Luigi is a real second player: the game <a href="../makingmario2p/#twopass">runs its player code twice a frame</a> and <a href="../makingmario2p/#exchange">swaps 41 bytes of player state</a>.</li>
-<li>Dark Luigi needs neither. He is a script that draws <a href="../makingmario2p/#sprites">a second character</a> and follows a route.</li>
-<li>The route is Luigi's, from a recorded <a href="../makingmario2p/#ace-video">full co-op run</a>. It is stored by position, not by time: his height and pose for every 2 pixels.</li>
-<li>So he can go at any speed, and he only ever moves forward.</li>
-</ul>
+<h2>How he was spawned</h2>
+<p>In co-op, Luigi is an actual second player, and the game accomplishes this by <a href="../makingmario2p/#twopass">running the player code twice a frame</a> and <a href="../makingmario2p/#exchange">swapping 41 bytes of player state</a>.</p>
+<p>Dark Luigi is from another world and needs no such affordances. He is a relentless other-worldly automaton consisting of a drawn <a href="../makingmario2p/#sprites">second character</a> that follows a cursed route. Each step was a recording of the co-op Luigi’s path, from a recorded <a href="../makingmario2p/#ace-video">co-op run</a>. It is stored by position including Luigi’s height and pose for every 2 pixels. This gives the specter a realistic path and tunable speed. He only relentlessly moves forward.</p>
 
 <h2>How he hunts</h2>
+<p>Luigi dynamically measures the player pace and adjusts his own to it.</p>
 <ul>
-<li>He measures your pace and adjusts his own to it.</li>
-<li>In 8-4 he runs at your average from the whole game. Play it better than the rest and you win.</li>
-<li>After 1-1, on easy and medium, he comes and goes: sprint and he falls back, wait too long and he comes for you. On hard he never lets go.</li>
-<li>After 1-1, a turtle shell kicked back into him gets rid of him for 20 seconds. Fire does nothing.</li>
+<li>After 1-1, on easy and medium, he comes and goes: sprint and he falls back, wait too long and he comes for Mario. On hard he never lets up in his single minded pursuit.</li>
+<li>In 8-4 he runs at the player’s average from statistics gathered across the whole game. Play it better than the rest and you win.</li>
 </ul>
 
 <h2>How the dark works</h2>
-<ul>
-<li>The NES has no transparency, so the fade is made of tiles: sky, ground and bricks with more and more black dots.</li>
-<li>32 versions of those tiles, one for every 2 pixels, are switched as he moves, so the edge slides smoothly.</li>
-<li>They are made in your browser from your own cartridge file.</li>
-</ul>
+<p>The NES has no transparency, so the fade is made of tiles: sky, ground and bricks with more and more black dots in a stipple pattern. For the sky, there exist 32 versions of those tiles, one for every 2 pixels, that are switched as he moves, so the edge slides smoothly. When a cartridge file is selected for modification they are created dynamically to fill the cartridge with modified artwork, so you can be assured that it’s entirely a programmatic function of the original artwork with no retained artwork in the patcher.</p>
 
 <h2>How the music sinks</h2>
-<ul>
-<li>The closer he is, the lower the notes (down to 0.63 of their pitch) and the slower the song (down to about half speed).</li>
-<li>It turns minor, its voices drift out of tune, and a heartbeat replaces the drums.</li>
-<li>The idea of music that spoils as you play is from level 4 of <a href="https://github.com/anderrh/geometrydash">anderrh's Geometry Dash for the Game Boy</a>.</li>
-</ul>
+<p>The closer Dark Luigi is, the lower the notes (down to 0.63 of their pitch) and the slower the song tolls (down to about half speed). The notes turn minor, and the voices drift out of tune. A heartbeat sound replaces the drums. Mario is panicking.</p>
+<p>The idea of music that spoils as you play is from level 4 of the homebrew <a href="https://github.com/anderrh/geometrydash">Geometry Dash for the Game Boy</a> where touching block corruption tiles causes the game to glitch, reminiscent of one time when the timing was exceeded.</p>
 
-<h2>How it stays smooth</h2>
-<ul>
-<li>It keeps the co-op patch's <a href="../makingmario2p/#speed">faster routines</a>, which make room in every frame.</li>
-<li>The music is worked out after a frame is done, while the game waits for the next one.</li>
-<li>Co-op had to fit in <a href="../makingmario2p/#space">987 free bytes</a> and could be <a href="../makingmario2p/#ace">typed in with a controller</a>. This does not fit in there: it is a bigger cartridge, with 512 KB for the program and route and 256 KB for the tiles.</li>
-</ul>
+<h2>How the frame rate remains at full speed</h2>
+<p>The co-op patch contained several <a href="../makingmario2p/#speed">faster routines</a>, which allow some headroom in every frame. The dynamic music is played after each frame is complete. The game used to idle waiting for the next frame.</p>
+<p>With the recording data and the additional tiles, this game did not fit into the original cartridge space the way Co-op managed with a small <a href="../makingmario2p/#space">987 bytes</a>. The co-op could be triggered simply with inputs from a <a href="../makingmario2p/#ace">controller</a>. However, the effects were too complex for the same treatment, meaning we had to upgrade to a 768KB cartridge, with 512 KB for the program and route data and 256 KB for the tiles.</p>
 
 <a class="related" href="../makingmario2p/">
   <img src="../makingmario2p/mario-coop-card.webp" width="128" height="80" alt="" loading="lazy">
