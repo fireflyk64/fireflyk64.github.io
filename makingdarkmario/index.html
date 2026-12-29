@@ -107,32 +107,37 @@
 <ul>
 <li>In co-op, Luigi is a real second player: the game <a href="../makingmario2p/#twopass">runs its player code twice a frame</a> and <a href="../makingmario2p/#exchange">swaps 41 bytes of player state</a>.</li>
 <li>Dark Luigi needs neither. He is a script that draws <a href="../makingmario2p/#sprites">a second character</a> and follows a route.</li>
-<li>The route is Luigi's, from a recorded <a href="../makingmario2p/#ace-video">full co-op run</a>. It is stored by position, not time, so he can follow it at any speed.</li>
+<li>The route is Luigi's, from a recorded <a href="../makingmario2p/#ace-video">full co-op run</a>. It is stored by position, not by time: his height and pose for every 2 pixels.</li>
+<li>So he can go at any speed, and he only ever moves forward.</li>
 </ul>
 
 <h2>How he hunts</h2>
 <ul>
-<li>He adjusts to your pace. In 8-4 he runs at your average from the whole game: beat it and you win.</li>
-<li>On easy and medium, sprint and he falls back for a while. On hard he never lets go.</li>
-<li>After 1-1, kick a turtle shell back into him and he is gone for 20 seconds. Fire does nothing.</li>
+<li>He measures your pace and adjusts his own to it.</li>
+<li>In 8-4 he runs at your average from the whole game. Play it better than the rest and you win.</li>
+<li>After 1-1, on easy and medium, he comes and goes: sprint and he falls back, wait too long and he comes for you. On hard he never lets go.</li>
+<li>After 1-1, a turtle shell kicked back into him gets rid of him for 20 seconds. Fire does nothing.</li>
 </ul>
 
 <h2>How the dark works</h2>
 <ul>
-<li>The fade is made of tiles: sky, ground and bricks with more and more black dots.</li>
-<li>32 sets of them, one for every 2 pixels, are switched as he moves. Your browser makes them from your own cartridge file.</li>
+<li>The NES has no transparency, so the fade is made of tiles: sky, ground and bricks with more and more black dots.</li>
+<li>32 versions of those tiles, one for every 2 pixels, are switched as he moves, so the edge slides smoothly.</li>
+<li>They are made in your browser from your own cartridge file.</li>
 </ul>
 
 <h2>How the music sinks</h2>
 <ul>
-<li>The closer he is, the lower the notes (down to 0.63 of their pitch) and the slower the song (down to about half speed). It turns minor, and a heartbeat replaces the drums.</li>
+<li>The closer he is, the lower the notes (down to 0.63 of their pitch) and the slower the song (down to about half speed).</li>
+<li>It turns minor, its voices drift out of tune, and a heartbeat replaces the drums.</li>
 <li>The idea of music that spoils as you play is from level 4 of <a href="https://github.com/anderrh/geometrydash">anderrh's Geometry Dash for the Game Boy</a>.</li>
 </ul>
 
-<h2>How it fits</h2>
+<h2>How it stays smooth</h2>
 <ul>
-<li>It keeps the co-op patch's <a href="../makingmario2p/#speed">faster routines</a>, and works out the music while the game waits for the next frame.</li>
-<li>Co-op had to fit in <a href="../makingmario2p/#space">987 free bytes</a> and could be <a href="../makingmario2p/#ace">typed in with a controller</a>. This cannot: it needs a bigger cartridge, 768 KB instead of 40.</li>
+<li>It keeps the co-op patch's <a href="../makingmario2p/#speed">faster routines</a>, which make room in every frame.</li>
+<li>The music is worked out after a frame is done, while the game waits for the next one.</li>
+<li>Co-op had to fit in <a href="../makingmario2p/#space">987 free bytes</a> and could be <a href="../makingmario2p/#ace">typed in with a controller</a>. This does not fit in there: it is a bigger cartridge, with 512 KB for the program and route and 256 KB for the tiles.</li>
 </ul>
 
 <a class="related" href="../makingmario2p/">
