@@ -118,9 +118,9 @@
 <h2>How the dark works</h2>
 <p>The NES has no transparency, so the fade is made of tiles: sky, ground and bricks with more and more black dots in a stipple pattern. For the sky, there exist 32 versions of those tiles, one for every 2 pixels, that are switched as he moves, so the edge slides smoothly. When a cartridge file is selected for modification they are created dynamically to fill the cartridge with modified artwork, so you can be assured that it’s entirely a programmatic function of the original artwork with no retained artwork in the patcher.</p>
 
-<h2>How the music sinks</h2>
+<h2>Making Mario music macabre</h2>
 <p>The closer Dark Luigi is, the lower the notes (down to 0.63 of their pitch) and the slower the song tolls (down to about half speed). The notes turn minor, and the voices drift out of tune. A heartbeat sound replaces the drums. Mario is panicking.</p>
-<p>The idea of music that spoils as you play is from level 4 of the homebrew <a href="https://github.com/anderrh/geometrydash">Geometry Dash for the Game Boy</a> where touching block corruption tiles causes the game to glitch, reminiscent of one time when the timing was exceeded.</p>
+<p>The idea of music that spoils as you play is from level 4 of the homebrew <a href="https://github.com/anderrh/geometrydash">Geometry Dash for the Game Boy</a> (<a href="../geometrydash/">play it here</a>) where touching block corruption tiles causes the game to glitch, reminiscent of one time when the timing was exceeded.</p>
 
 <h2>How the frame rate remains at full speed</h2>
 <p>The co-op patch contained several <a href="../makingmario2p/#speed">faster routines</a>, which allow some headroom in every frame. The dynamic music is played after each frame is complete. The game used to idle waiting for the next frame.</p>
